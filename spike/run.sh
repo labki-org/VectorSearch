@@ -5,7 +5,12 @@ spike_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 project="vectorsearch-spike-$(date +%s)-$$"
 compose=(docker compose -p "$project" -f "$spike_dir/compose.yaml")
 cleanup() {
+    local status=$?
+    if ((status != 0)); then
+        "${compose[@]}" logs --no-color --tail 50 || true
+    fi
     "${compose[@]}" down --volumes
+    return "$status"
 }
 trap cleanup EXIT
 
@@ -23,8 +28,9 @@ wiki php maintenance/run.php install --dbserver=db --dbtype=mysql \
     --pass=disposable-admin 'VectorSearch Spike' Admin
 wiki sh -c 'printf "\nwfLoadExtension( '\''VectorSearchSpike'\'', '\''/spike/extension.json'\'' );\n" >> LocalSettings.php'
 wiki php maintenance/run.php update --quick
-wiki php maintenance/run.php update --quick
 wiki php maintenance/run.php /spike/Probe.php --seed
+wiki php maintenance/run.php update --quick
+wiki php maintenance/run.php /spike/Probe.php
 
 # Preserve the original until the restored copy passes all checks.
 db mariadb-dump -uspike vectorsearch_spike wvs_vectorsearch_spike |
