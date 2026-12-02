@@ -58,6 +58,24 @@ if [[ "$1" == supported ]]; then
     probe --seed
     maintenance update --quick
     probe
+    maintenance /vectorsearch/tests/PageSourceProbe.php
+    maintenance /vectorsearch/tests/StoreProbe.php
+    wiki sh -c 'cat >> LocalSettings.php' <<'PHP'
+$wgVectorSearchNamespaces = [ NS_MAIN ];
+$wgJobRunRate = 0;
+$wgHooks['MediaWikiServices'][] = static function ( \MediaWiki\MediaWikiServices $services ): void {
+    $services->redefineService( 'VectorSearch.EmbeddingProvider', static function () {
+        require_once '/vectorsearch/tests/FixtureEmbeddingProvider.php';
+        return new VectorSearchFixtureEmbeddingProvider();
+    } );
+};
+PHP
+    maintenance /vectorsearch/tests/IndexJobProbe.php create
+    maintenance runJobs --type vectorSearchIndexPage --maxjobs 10
+    maintenance /vectorsearch/tests/IndexJobProbe.php initial
+    maintenance /vectorsearch/tests/IndexJobProbe.php edit
+    maintenance runJobs --type vectorSearchIndexPage --maxjobs 10
+    maintenance /vectorsearch/tests/IndexJobProbe.php updated
 else
     if result="$(maintenance update --quick 2>&1)"; then
         echo "The updater unexpectedly enabled VectorSearch on MariaDB 10.11." >&2

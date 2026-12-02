@@ -29,5 +29,6 @@ final class SchemaHooks {
 		$sqlDir = dirname( __DIR__ ) . '/sql/mariadb';
 		$updater->addExtensionTable( 'vectorsearch_page', "$sqlDir/page.sql" );
 		$updater->addExtensionTable( 'vectorsearch_chunk', "$sqlDir/chunk.sql" );
+		$updater->addExtensionField( 'vectorsearch_page', 'vsp_embedding_key', "$sqlDir/patch-page-embedding-key.sql" );
 	}
 }
