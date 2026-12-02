@@ -7,13 +7,14 @@ use MediaWiki\Extension\VectorSearch\WikitextChunker;
 
 final class ChunkPlanner {
 	private const EXTRACTION_VERSION = 'wikitext-source-1';
+	private const STRUCTURED_EXTRACTION_VERSION = 'wikitext-source-structured-1';
 
 	public function __construct( private readonly WikitextChunker $chunker ) {
 	}
 
-	public static function embeddingKey( string $endpoint, string $model ): string {
+	public static function embeddingKey( string $endpoint, string $model, bool $indexStructuredValues = false ): string {
 		return hash( 'sha256', json_encode( [
-			self::EXTRACTION_VERSION,
+			$indexStructuredValues ? self::STRUCTURED_EXTRACTION_VERSION : self::EXTRACTION_VERSION,
 			$endpoint,
 			$model,
 			EmbeddingVector::DIMENSIONS,

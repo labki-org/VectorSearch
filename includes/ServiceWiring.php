@@ -8,6 +8,7 @@ use MediaWiki\Extension\VectorSearch\Search\SearchEngine;
 use MediaWiki\Extension\VectorSearch\Source\MediaWikiPageSource;
 use MediaWiki\Extension\VectorSearch\Storage\IndexStore;
 use MediaWiki\Extension\VectorSearch\WikitextChunker;
+use MediaWiki\Extension\VectorSearch\WikitextExtractor;
 use MediaWiki\MediaWikiServices;
 
 return [
@@ -22,29 +23,30 @@ return [
 	'VectorSearch.IndexStore' => static function ( MediaWikiServices $services ): IndexStore {
 		return new IndexStore( $services->getConnectionProvider()->getPrimaryDatabase() );
 	},
-	'VectorSearch.Indexer' => static function ( MediaWikiServices $services ): Indexer {
+	'VectorSearch.EmbeddingKey' => static function ( MediaWikiServices $services ): string {
 		$config = $services->getMainConfig();
+		return ChunkPlanner::embeddingKey(
+			$config->get( 'VectorSearchEmbeddingEndpoint' ),
+			$config->get( 'VectorSearchEmbeddingModel' ),
+			$config->get( 'VectorSearchIndexStructuredValues' )
+		);
+	},
+	'VectorSearch.Indexer' => static function ( MediaWikiServices $services ): Indexer {
+		$extractor = new WikitextExtractor( $services->getMainConfig()->get( 'VectorSearchIndexStructuredValues' ) );
 		return new Indexer(
 			$services->getService( 'VectorSearch.PageSource' ),
 			$services->getService( 'VectorSearch.IndexStore' ),
 			$services->getDBLoadBalancerFactory(),
-			new ChunkPlanner( new WikitextChunker() ),
-			ChunkPlanner::embeddingKey(
-				$config->get( 'VectorSearchEmbeddingEndpoint' ),
-				$config->get( 'VectorSearchEmbeddingModel' )
-			),
+			new ChunkPlanner( new WikitextChunker( $extractor ) ),
+			$services->getService( 'VectorSearch.EmbeddingKey' ),
 			static fn () => $services->getService( 'VectorSearch.EmbeddingProvider' )
 		);
 	},
 	'VectorSearch.SearchEngine' => static function ( MediaWikiServices $services ): SearchEngine {
-		$config = $services->getMainConfig();
 		return new SearchEngine(
 			$services->getService( 'VectorSearch.IndexStore' ),
 			$services->getService( 'VectorSearch.PageSource' ),
-			ChunkPlanner::embeddingKey(
-				$config->get( 'VectorSearchEmbeddingEndpoint' ),
-				$config->get( 'VectorSearchEmbeddingModel' )
-			)
+			$services->getService( 'VectorSearch.EmbeddingKey' )
 		);
 	},
 	'VectorSearch.EmbeddingProvider' => static function ( MediaWikiServices $services ): OpenAIEmbeddingProvider {

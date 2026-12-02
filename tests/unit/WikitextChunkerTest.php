@@ -93,6 +93,42 @@ checkSame( 'Heading metadata has an independent UTF-8 byte cap', [
 	[ 'section' => [ str_repeat( '字', 42 ) ], 'text' => 'Prose.' ],
 ], $chunker->chunk( '== ' . str_repeat( '字', 100 ) . " ==\nProse." ) );
 
+$structured = new WikitextChunker( new WikitextExtractor( true ) );
+$decision = file_get_contents( __DIR__ . '/../fixtures/semantic-schemas-decision.wiki' );
+checkSame( 'Generated entity stays prose-only by default', [
+	[ 'section' => [], 'text' => 'A synthetic decision with a structured follow-up.' ],
+], $chunker->chunk( $decision ) );
+checkSame( 'Opt-in adds literal generated-form values and the semantic property value', [
+	[
+		'section' => [],
+		'text' => "Proposed\nReview results\n\nA synthetic decision with a structured follow-up.\n\n"
+			. 'Has independent note: Check calibration',
+	],
+], $structured->chunk( $decision ) );
+
+$mixedStructured = <<<'WIKI'
+{{Record
+| summary = a [[Page|link label with a=b]]
+| UNSAFE-POSITIONAL
+| 2 = UNSAFE-NUMBERED
+| nested = prefix {{#if:1|UNSAFE-FUNCTION|key=UNSAFE-INNER}} UNSAFE-SUFFIX
+| default = {{{input|UNSAFE-FALLBACK}}}
+| after = [[Has outcome::Reviewed|ignore this label]]
+}}
+{{Record/subobject|summary=Related detail}}
+{{#switch: x|x=UNSAFE-PARSER}}
+{| class="wikitable"
+| {{Hidden|arg=UNSAFE-TABLE}} [[Has note::UNSAFE-TABLE-LINK]]
+|}
+[[File:Sample|caption]]
+WIKI;
+checkSame( 'Structured values exclude parser functions, nested constructs, positional arguments and tables', [
+	[ 'section' => [], 'text' => "a link label with a=b\nHas outcome: Reviewed\n\n\nRelated detail" ],
+], $structured->chunk( $mixedStructured ) );
+checkSame( 'Opt-in still fails closed for an unclosed template and link', [
+	[ 'section' => [], 'text' => 'Visible.' ],
+], $structured->chunk( 'Visible. {{Record|field=UNSAFE-OPEN [[Has note::UNSAFE-LINK' ) );
+
 try {
 	$chunker->chunk( 'Text', 3 );
 	throw new RuntimeException( 'Undersized chunk limit accepted.' );

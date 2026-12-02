@@ -62,6 +62,7 @@ if [[ "$1" == supported ]]; then
     maintenance /vectorsearch/tests/StoreProbe.php
     wiki sh -c 'cat >> LocalSettings.php' <<'PHP'
 $wgVectorSearchNamespaces = getenv( 'VECTORSEARCH_SKIP_FIXTURE_QUEUE' ) ? [] : [ NS_MAIN ];
+$wgVectorSearchIndexStructuredValues = file_exists( '/tmp/vectorsearch-structured-policy' );
 $wgJobRunRate = 0;
 $wgHooks['MediaWikiServices'][] = static function ( \MediaWiki\MediaWikiServices $services ): void {
     $services->redefineService( 'VectorSearch.EmbeddingProvider', static function () {
@@ -117,6 +118,13 @@ PHP
     recovered="$(maintenance /vectorsearch/maintenance/ReconcileIndex.php)"
     printf '%s\n' "$recovered" | grep -F '"pending":0,"queued":0,"nextAfter":null'
     wiki php /vectorsearch/tests/http-search.php lag-current
+    wiki touch /tmp/vectorsearch-structured-policy
+    wiki php /vectorsearch/tests/http-search.php policy-change
+    policy_reconcile="$(maintenance /vectorsearch/maintenance/ReconcileIndex.php --all --queue)"
+    printf '%s\n' "$policy_reconcile" | grep -E '"pending":[1-9][0-9]*,"queued":[1-9][0-9]*,"nextAfter":null'
+    maintenance runJobs --type vectorSearchIndexPage --maxjobs 30
+    policy_recovered="$(maintenance /vectorsearch/maintenance/ReconcileIndex.php --all)"
+    printf '%s\n' "$policy_recovered" | grep -F '"pending":0,"queued":0,"nextAfter":null'
     wiki env VECTORSEARCH_SKIP_FIXTURE_QUEUE=1 php maintenance/run.php /vectorsearch/tests/IndexJobProbe.php edit
     wiki env VECTORSEARCH_SKIP_FIXTURE_QUEUE=1 php maintenance/run.php /vectorsearch/tests/IndexJobProbe.php untracked
     wiki php /vectorsearch/tests/http-search.php lag-pending

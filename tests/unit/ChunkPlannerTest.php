@@ -11,8 +11,10 @@ require_once "$root/includes/Indexing/ChunkInput.php";
 require_once "$root/includes/Indexing/ChunkPlanner.php";
 
 $planner = new ChunkPlanner( new WikitextChunker() );
-$key = $planner->embeddingKey( 'https://fixture.invalid/embeddings', 'model-a' );
-$otherKey = $planner->embeddingKey( 'https://fixture.invalid/embeddings', 'model-b' );
+$endpoint = 'embedding-endpoint';
+$key = $planner->embeddingKey( $endpoint, 'model-a' );
+$otherKey = $planner->embeddingKey( $endpoint, 'model-b' );
+$structuredKey = $planner->embeddingKey( $endpoint, 'model-a', true );
 $source = "Lead.\n== Measurements ==\nRun 42 yielded 3.2 volts.\n{{Private|token=excluded}}";
 $chunks = $planner->plan( 'Bench', $source, $key );
 $expected = "Bench\nMeasurements\n\nRun 42 yielded 3.2 volts.";
@@ -29,6 +31,10 @@ $moved = $planner->plan( 'Bench archive', $source, $key );
 $reconfigured = $planner->plan( 'Bench', $source, $otherKey );
 if ( $moved[1]->hash === $chunks[1]->hash || $reconfigured[1]->hash === $chunks[1]->hash ) {
 	throw new RuntimeException( 'A changed title or embedding configuration must invalidate vector reuse.' );
+}
+$structured = $planner->plan( 'Bench', $source, $structuredKey );
+if ( $structured[1]->embeddingInput !== $chunks[1]->embeddingInput || $structured[1]->hash === $chunks[1]->hash ) {
+	throw new RuntimeException( 'A changed extraction policy must invalidate reuse even for identical chunk text.' );
 }
 
 echo "Chunk input checks passed.\n";

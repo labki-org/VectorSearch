@@ -18,6 +18,9 @@ final class WikitextExtractor {
 	private const BLOCK_TAGS = [ 'blockquote', 'br', 'div', 'hr', 'li', 'p' ];
 	private const VOID_TAGS = [ 'br', 'hr', 'img', 'input', 'link', 'meta', 'wbr' ];
 
+	public function __construct( private readonly bool $indexStructuredValues = false ) {
+	}
+
 	public function extract( string $source ): string {
 		if ( strlen( $source ) > self::MAX_SOURCE_BYTES || preg_match( '//u', $source ) !== 1 ) {
 			return '';
@@ -104,6 +107,7 @@ final class WikitextExtractor {
 		$expected = [];
 		$position = 0;
 		$result = '';
+		$templateStart = null;
 
 		while ( preg_match( '~\{\{\{|\{\{|\{\||\}\}\}?|\|\}~',
 			$source, $match, PREG_OFFSET_CAPTURE, $position
@@ -115,6 +119,9 @@ final class WikitextExtractor {
 				}
 				$expected[] = $closers[$token];
 				$position = $offset + strlen( $token );
+				if ( count( $expected ) === 1 && $token === '{{' && $this->indexStructuredValues ) {
+					$templateStart = $position;
+				}
 				continue;
 			}
 
@@ -122,6 +129,13 @@ final class WikitextExtractor {
 			if ( $closer !== false && str_starts_with( $token, $closer ) ) {
 				$position = $offset + strlen( $closer );
 				array_pop( $expected );
+				if ( $expected === [] && $templateStart !== null ) {
+					$values = $this->extractTemplateValues( substr( $source, $templateStart, $offset - $templateStart ) );
+					if ( $values !== [] ) {
+						$result .= "\n" . implode( "\n", $values ) . "\n";
+					}
+					$templateStart = null;
+				}
 				continue;
 			}
 			if ( $expected === [] ) {
@@ -134,6 +148,62 @@ final class WikitextExtractor {
 			$result .= substr( $source, $position );
 		}
 		return $result;
+	}
+
+	/** @return list<string> */
+	private function extractTemplateValues( string $body ): array {
+		$firstPipe = strpos( $body, '|' );
+		if ( $firstPipe === false ||
+			!preg_match( '~^(?:Template:\s*)?[^\s#:{}\[\]<>][^#:{}\[\]<>\r\n]*$~iuD',
+				trim( substr( $body, 0, $firstPipe ) )
+			)
+		) {
+			return [];
+		}
+
+		$values = [];
+		$ends = [];
+		$fieldStart = $position = $firstPipe + 1;
+		$hasContainer = false;
+		$openers = [ '{{{' => '}}}', '{{' => '}}', '{|' => '|}', '[[' => ']]' ];
+		while ( preg_match( '~\{\{\{|\{\{|\{\||\}\}\}?|\|\}|\[\[|\[(?=(?:https?://|//))|\]\]?|\|~i',
+			$body, $match, PREG_OFFSET_CAPTURE, $position
+		) ) {
+			[ $token, $offset ] = $match[0];
+			$position = $offset + strlen( $token );
+			$end = end( $ends );
+			if ( $end !== false && str_starts_with( $token, $end ) ) {
+				array_pop( $ends );
+				$position = $offset + strlen( $end );
+			} elseif ( isset( $openers[$token] ) ) {
+				$ends[] = $openers[$token];
+				// A value with nested templates, parameters or tables is not literal.
+				$hasContainer = $hasContainer || $token[0] === '{';
+			} elseif ( $token === '[' ) {
+				$ends[] = ']';
+			} elseif ( $token[0] === '|' && $ends === [] ) {
+				if ( !$hasContainer ) {
+					$this->appendNamedValue( $values, substr( $body, $fieldStart, $offset - $fieldStart ) );
+				}
+				$fieldStart = $offset + 1;
+				$hasContainer = false;
+			}
+		}
+
+		if ( $ends === [] && !$hasContainer ) {
+			$this->appendNamedValue( $values, substr( $body, $fieldStart ) );
+		}
+		return $values;
+	}
+
+	/** @param list<string> &$values */
+	private function appendNamedValue( array &$values, string $field ): void {
+		if ( preg_match( '~^\s*([^=\[\]{}<>\r\n]+?)\s*=(.*)$~sD', $field, $parts ) &&
+			( $name = trim( $parts[1] ) ) !== '' && !ctype_digit( $name ) &&
+			( $value = trim( $parts[2] ) ) !== ''
+		) {
+			$values[] = $value;
+		}
 	}
 
 	private function extractInternalLinks( string $source ): string {
@@ -166,10 +236,18 @@ final class WikitextExtractor {
 			$target = trim( $target );
 			$decodedTarget = html_entity_decode( $target, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 
-			// Namespace, interwiki, file, category and semantic links need wiki-specific policy.
-			// Drop them, including their option text, unless a future policy explicitly allows them.
-			if ( $nested || str_contains( $decodedTarget, ':' ) || str_contains( $label, '|' ) ) {
+			if ( $nested || str_contains( $label, '|' ) ) {
 				$result .= ' ';
+				continue;
+			}
+
+			// Namespaced and semantic links are omitted unless the structured policy allows a property value.
+			if ( str_contains( $decodedTarget, ':' ) ) {
+				$result .= $this->indexStructuredValues &&
+					preg_match( '~^([^:#\[\]{}<>]+)::\s*(\S.*)$~sD', $target, $property ) &&
+					!str_contains( html_entity_decode( $property[1], ENT_QUOTES | ENT_HTML5, 'UTF-8' ), ':' )
+					? str_replace( '_', ' ', trim( $property[1] ) ) . ': ' . $property[2]
+					: ' ';
 				continue;
 			}
 
