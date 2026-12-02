@@ -53,6 +53,14 @@ curl_setopt_array( $curl, [
 ] );
 $query = [ 'action' => 'vectorsearch', 'query' => 'method', 'namespace' => '0' ];
 $scenario = $argv[1] ?? '';
+if ( $scenario === 'policy-change' ) {
+	login( $curl, 'Admin', 'disposable-admin' );
+	$result = requestApi( $curl, $query, true );
+	expect( ( $result['vectorsearch']['results'] ?? null ) === [],
+		'Search returned chunks published under the previous extraction policy.' );
+	echo "VectorSearch policy change fixture passed.\n";
+	exit;
+}
 if ( $scenario === 'bot-revoked' ) {
 	expect( !canLogIn( $curl, 'Admin@VectorSearchFixture', str_repeat( 'e', 32 ) ),
 		'An invalidated bot password still authenticated.' );

@@ -39,6 +39,10 @@
     "VectorSearchNamespaces": {
       "value": [],
       "description": "Namespace IDs that are approved for background indexing and the configured embedding provider."
+    },
+    "VectorSearchIndexStructuredValues": {
+      "value": false,
+      "description": "Include literal named template values and semantic property links in indexed source."
     }
   },
   "manifest_version": 2,

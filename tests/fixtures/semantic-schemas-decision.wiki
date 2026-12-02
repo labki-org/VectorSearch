@@ -1,0 +1,7 @@
+{{Pilot decision
+|has_pilot_status=Proposed
+|has_pilot_next_action=Review results
+}}
+A synthetic decision with a structured follow-up.
+
+[[Has independent note::Check calibration|display text]]

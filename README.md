@@ -15,7 +15,9 @@ Run `php maintenance/run.php update` to create the extension tables. Loading the
 
 ## Background indexing
 
-The development adapter supports the OpenAI-compatible HTTPS embeddings endpoint with 768-dimensional float output. Set `$wgVectorSearchNamespaces` to a list of approved namespace IDs to enable indexing. The default is an empty list. Set `$wgVectorSearchEmbeddingEndpoint` to the operator-approved endpoint, `$wgVectorSearchEmbeddingModel` to the model name (default `text-embedding-3-small`), and `$wgVectorSearchEmbeddingApiKey` from a deployment secret. Only approve namespaces whose eligible source can be sent to the selected provider. Run the MediaWiki job worker to process changes. The indexing worker excludes template content and never expands transclusions. Restart old workers when changing the provider so a single configuration owns publication.
+The development adapter supports the OpenAI-compatible HTTPS embeddings endpoint with 768-dimensional float output. Set `$wgVectorSearchNamespaces` to a list of approved namespace IDs to enable indexing. The default is an empty list. Set `$wgVectorSearchEmbeddingEndpoint` to the operator-approved endpoint, `$wgVectorSearchEmbeddingModel` to the model name (default `text-embedding-3-small`), and `$wgVectorSearchEmbeddingApiKey` from a deployment secret. Only approve namespaces whose eligible source can be sent to the selected provider. Run the MediaWiki job worker to process changes. Restart old workers when changing the provider so a single configuration owns publication.
+
+Set `$wgVectorSearchIndexStructuredValues = true;` to include literal named template argument values and inline semantic links such as `[[Status::Proposed]]`, indexed as `Status: Proposed`. This is off by default. Tables and parser functions remain excluded, and extraction uses raw source without template expansion. Enable it only if these values can be sent to the embedding provider and included in search excerpts. After changing the setting, restart workers and use reconciliation to rebuild the index. Search uses chunks from the active policy as they become available.
 
 ## Backfill and repair
 

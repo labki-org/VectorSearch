@@ -1,6 +1,5 @@
 <?php
 
-use MediaWiki\Extension\VectorSearch\Indexing\ChunkPlanner;
 use MediaWiki\Extension\VectorSearch\Indexing\IndexPageJob;
 use MediaWiki\Extension\VectorSearch\Source\PageSourceIdentity;
 use MediaWiki\Extension\VectorSearch\Storage\PageIndexState;
@@ -35,9 +34,7 @@ final class VectorSearchReconcileIndex extends Maintenance {
 		}
 
 		$namespaces = $config->get( 'VectorSearchNamespaces' );
-		$embeddingKey = ChunkPlanner::embeddingKey(
-			$config->get( 'VectorSearchEmbeddingEndpoint' ), $config->get( 'VectorSearchEmbeddingModel' )
-		);
+		$embeddingKey = $services->getService( 'VectorSearch.EmbeddingKey' );
 		$totals = [ 'scanned' => 0, 'pending' => 0, 'queued' => 0 ];
 		do {
 			$batch = $this->reconcileBatch( $services, $namespaces, $embeddingKey, $after, $limit );

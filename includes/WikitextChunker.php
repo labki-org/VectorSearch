@@ -14,6 +14,9 @@ final class WikitextChunker {
 	public const DEFAULT_MAX_CHUNKS = 128;
 	private const MAX_HEADING_BYTES = 128;
 
+	public function __construct( private readonly WikitextExtractor $extractor = new WikitextExtractor() ) {
+	}
+
 	/**
 	 * @return list<array{section: list<string>, text: string}>
 	 */
@@ -26,7 +29,7 @@ final class WikitextChunker {
 			throw new InvalidArgumentException( 'Chunk limits must allow at least one UTF-8 code point and one chunk.' );
 		}
 
-		$prose = ( new WikitextExtractor() )->extract( $source );
+		$prose = $this->extractor->extract( $source );
 		$chunks = [];
 		$headings = [];
 		$lines = [];
