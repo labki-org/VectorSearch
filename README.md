@@ -35,6 +35,8 @@ php maintenance/run.php "$PWD/extensions/VectorSearch/maintenance/ReconcileIndex
 
 Reconciliation enqueues missing and stale work, including work left behind by abandoned jobs. The job runner handles embedding, cleanup, and the queue's retry timing.
 
+The extension also reconciles automatically. Edits to indexed pages and searches start a pass at most once every `$wgVectorSearchReconcileInterval` seconds (default 900). The pass runs as `vectorSearchReconcile` jobs in bounded batches, so the regular job runner recovers missed or abandoned index work without a separate schedule. Set the interval to `0` to disable it and rely on the maintenance command.
+
 ## Search
 
 Open `Special:VectorSearch` for the wiki search form, or send the Action API request below.

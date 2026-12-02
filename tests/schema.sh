@@ -131,6 +131,19 @@ PHP
     maintenance /vectorsearch/maintenance/ReconcileIndex.php --all --queue
     maintenance runJobs --type vectorSearchIndexPage --maxjobs 30
     wiki php /vectorsearch/tests/http-search.php lag-current
+    # Automatic reconciliation recovers a change whose index job was never queued.
+    wiki env VECTORSEARCH_SKIP_FIXTURE_QUEUE=1 php maintenance/run.php /vectorsearch/tests/IndexJobProbe.php stale
+    unqueued="$(maintenance /vectorsearch/maintenance/ReconcileIndex.php --all)"
+    printf '%s\n' "$unqueued" | grep -E '"pending":[1-9][0-9]*,"queued":0,'
+    maintenance /vectorsearch/tests/ReconcileJobProbe.php throttle
+    maintenance runJobs --type vectorSearchReconcile --maxjobs 10
+    maintenance runJobs --type vectorSearchIndexPage --maxjobs 30
+    automatic="$(maintenance /vectorsearch/maintenance/ReconcileIndex.php --all)"
+    printf '%s\n' "$automatic" | grep -F '"pending":0,"queued":0,"nextAfter":null'
+    maintenance /vectorsearch/tests/ReconcileJobProbe.php edit-trigger
+    maintenance runJobs --type vectorSearchReconcile --maxjobs 10
+    maintenance runJobs --type vectorSearchIndexPage --maxjobs 30
+    wiki php /vectorsearch/tests/http-search.php lag-current
     maintenance /vectorsearch/tests/IndexJobProbe.php lag-cap
     wiki php /vectorsearch/tests/http-search.php lag-cap
 else

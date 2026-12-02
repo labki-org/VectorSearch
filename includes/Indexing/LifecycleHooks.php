@@ -60,7 +60,17 @@ final class LifecycleHooks {
 			} catch ( \Exception ) {
 				LoggerFactory::getInstance( 'VectorSearch' )->warning( 'Could not enqueue a page indexing job.' );
 			}
+			self::scheduleReconciliation( $services );
 		}, __METHOD__ );
+	}
+
+	/** Start a periodic reconciliation pass if one is due. Never blocks the triggering request. */
+	public static function scheduleReconciliation( MediaWikiServices $services ): void {
+		try {
+			$services->getService( 'VectorSearch.ReconcileScheduler' )->maybeSchedule();
+		} catch ( \Exception ) {
+			LoggerFactory::getInstance( 'VectorSearch' )->warning( 'Could not schedule index reconciliation.' );
+		}
 	}
 
 	private static function isEnabled( MediaWikiServices $services ): bool {

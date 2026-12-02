@@ -5,6 +5,7 @@ namespace MediaWiki\Extension\VectorSearch\Search;
 use InvalidArgumentException;
 use MediaWiki\Api\ApiBase;
 use MediaWiki\Extension\VectorSearch\Embedding\ProviderException;
+use MediaWiki\Extension\VectorSearch\Indexing\LifecycleHooks;
 use MediaWiki\Extension\VectorSearch\Source\PageSourceIdentity;
 use MediaWiki\MediaWikiServices;
 use Wikimedia\Rdbms\DBError;
@@ -63,6 +64,7 @@ final class ApiVectorSearch extends ApiBase {
 		} catch ( DBError | InvalidArgumentException ) {
 			$this->dieWithError( 'apierror-vectorsearch-storage', 'vectorsearch-storage' );
 		}
+		LifecycleHooks::scheduleReconciliation( $services );
 		$result = $this->getResult();
 		$result->setIndexedTagName( $results, 'hit' );
 		$result->addValue( null, $this->getModuleName(), [ 'results' => $results, 'indexLag' => $indexLag ] );
