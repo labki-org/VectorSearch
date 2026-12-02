@@ -82,6 +82,10 @@
   "SpecialPages": {
     "VectorSearch": "MediaWiki\\Extension\\VectorSearch\\Search\\SpecialVectorSearch"
   },
+  "ResourceFileModulePaths": {
+    "localBasePath": "",
+    "remoteExtPath": "VectorSearch"
+  },
   "ResourceModules": {
     "ext.vectorsearch": {
       "scripts": [

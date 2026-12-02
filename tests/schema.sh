@@ -144,6 +144,7 @@ PHP
     maintenance runJobs --type vectorSearchReconcile --maxjobs 10
     maintenance runJobs --type vectorSearchIndexPage --maxjobs 30
     wiki php /vectorsearch/tests/http-search.php lag-current
+    maintenance /vectorsearch/tests/ResourceModuleProbe.php
     maintenance /vectorsearch/tests/IndexJobProbe.php lag-cap
     wiki php /vectorsearch/tests/http-search.php lag-cap
 else
