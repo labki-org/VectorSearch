@@ -78,14 +78,18 @@ if ( $scenario === 'bot-grants' ) {
 	echo "VectorSearch bot grant fixture passed.\n";
 	exit;
 }
-if ( in_array( $scenario, [ 'lag-current', 'lag-pending' ], true ) ) {
+if ( in_array( $scenario, [ 'lag-current', 'lag-pending', 'lag-cap' ], true ) ) {
 	login( $curl, 'Admin', 'disposable-admin' );
 	$response = requestApi( $curl, $query, true );
-	$expected = $scenario === 'lag-current' ? 0 : 2;
+	$expected = match ( $scenario ) {
+		'lag-current' => 0,
+		'lag-pending' => 2,
+		'lag-cap' => 1,
+	};
 	expect( ( $response['vectorsearch']['indexLag'] ?? null ) === [
 		'pending' => $expected,
-		'isLowerBound' => false,
-	], 'Index lag did not count the stale revision and the page without index state.' );
+		'isLowerBound' => $scenario === 'lag-cap',
+	], 'The index lag count or lower-bound flag was incorrect.' );
 	echo "VectorSearch index lag fixture passed ($scenario).\n";
 	exit;
 }

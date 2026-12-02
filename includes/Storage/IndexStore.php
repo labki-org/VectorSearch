@@ -96,7 +96,7 @@ final class IndexStore {
 			->select( 'page_id' )
 			->from( 'page' )
 			->where( [ 'page_namespace' => $namespaces, 'page_is_redirect' => 0 ] )
-			->orderBy( 'page_id' )
+			->orderBy( 'page_latest', 'DESC' )
 			->limit( self::LAG_SCAN_LIMIT + 1 )
 			->caller( __METHOD__ )
 			->fetchFieldValues();
