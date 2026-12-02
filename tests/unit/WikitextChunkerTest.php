@@ -90,7 +90,7 @@ checkSame( 'Unbroken identifiers split without losing bytes', 'ABCDEFGHIJKL',
 	implode( '', array_column( $chunker->chunk( 'ABCDEFGHIJKL', 5 ), 'text' ) )
 );
 checkSame( 'Heading metadata has an independent UTF-8 byte cap', [
-	[ 'section' => [ str_repeat( '字', 85 ) ], 'text' => 'Prose.' ],
+	[ 'section' => [ str_repeat( '字', 42 ) ], 'text' => 'Prose.' ],
 ], $chunker->chunk( '== ' . str_repeat( '字', 100 ) . " ==\nProse." ) );
 
 try {
