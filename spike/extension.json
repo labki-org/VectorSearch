@@ -1,0 +1,10 @@
+{
+  "name": "VectorSearchSpike",
+  "version": "0.0.0",
+  "requires": { "MediaWiki": ">= 1.46.0" },
+  "AutoloadClasses": { "VectorSearchSpikeHooks": "Hooks.php" },
+  "Hooks": {
+    "LoadExtensionSchemaUpdates": "VectorSearchSpikeHooks::onLoadExtensionSchemaUpdates"
+  },
+  "manifest_version": 2
+}

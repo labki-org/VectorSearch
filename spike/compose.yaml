@@ -1,0 +1,28 @@
+services:
+  db:
+    image: mariadb:11.8.10@sha256:73c35e8483b56390cc98f8d6d9840244bd03c929aea7109490641b9389a18088
+    environment:
+      MARIADB_DATABASE: vectorsearch_spike
+      MARIADB_USER: spike
+      MARIADB_PASSWORD: disposable-spike
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    command: ["--innodb-buffer-pool-size=128M"]
+    mem_limit: 768m
+    cpus: 1
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      timeout: 2s
+      retries: 45
+  wiki:
+    image: mediawiki:1.46.2@sha256:009a75b7688e0378392a3073c6f1c14217d5255532e909276d10fd2483e18dd1
+    command: ["sleep", "infinity"]
+    mem_limit: 512m
+    volumes:
+      - .:/spike:ro
+    depends_on:
+      db:
+        condition: service_healthy
+networks:
+  default:
+    internal: true
