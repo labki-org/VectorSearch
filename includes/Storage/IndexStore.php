@@ -1,0 +1,235 @@
+<?php
+
+declare( strict_types = 1 );
+
+namespace MediaWiki\Extension\VectorSearch\Storage;
+
+use InvalidArgumentException;
+use MediaWiki\Extension\VectorSearch\Embedding\EmbeddingVector;
+use Wikimedia\Rdbms\IDatabase;
+use Wikimedia\Rdbms\RawSQLValue;
+
+final class IndexStore {
+	private const PAGE = 'vectorsearch_page';
+	private const CHUNK = 'vectorsearch_chunk';
+	private const MAX_PAGE_OR_REVISION_ID = 0xFFFFFFFF;
+
+	public function __construct( private readonly IDatabase $primaryDb ) {
+	}
+
+	/**
+	 * Record the authoritative current target. The caller resolves it from the primary wiki
+	 * database. A null revision marks a page whose searchable content must be purged.
+	 */
+	public function markDesired( int $pageId, ?int $revisionId, int $namespace, string $dbKey ): PageIndexState {
+		self::validateId( $pageId );
+		if ( $revisionId !== null ) {
+			self::validateId( $revisionId );
+		}
+		if ( $namespace < -2147483648 || $namespace > 2147483647 ||
+			$dbKey === '' || strlen( $dbKey ) > 255 || !preg_match( '//u', $dbKey )
+		) {
+			throw new InvalidArgumentException( 'Invalid page namespace or title key.' );
+		}
+
+		return $this->primaryDb->doAtomicSection( __METHOD__, function () use (
+			$pageId, $revisionId, $namespace, $dbKey
+		): PageIndexState {
+			$target = [
+				'vsp_desired_rev' => $revisionId,
+				'vsp_namespace' => $namespace,
+				'vsp_dbkey' => $dbKey,
+			];
+			// Ensure that even two creators contend on the same existing row.
+			$this->primaryDb->newInsertQueryBuilder()
+				->insertInto( self::PAGE )
+				->row( $target + [
+					'vsp_page' => $pageId,
+					'vsp_generation' => 1,
+					'vsp_indexed_rev' => null,
+					'vsp_embedding_key' => null,
+				] )
+				->onDuplicateKeyUpdate()
+				->uniqueIndexFields( 'vsp_page' )
+				->set( [ 'vsp_page' => $pageId ] )
+				->caller( __METHOD__ )
+				->execute();
+
+			$current = $this->readState( $pageId, true );
+			if ( $current->desiredRevision === $revisionId &&
+				$current->namespace === $namespace && $current->dbKey === $dbKey
+			) {
+				return $current;
+			}
+
+			$generation = $current->generation + 1;
+			// Old chunks remain available for reuse, with no published revision or model key.
+			$this->primaryDb->newUpdateQueryBuilder()
+				->update( self::PAGE )
+				->set( $target + [
+					'vsp_generation' => $generation,
+					'vsp_indexed_rev' => null,
+					'vsp_embedding_key' => null,
+				] )
+				->where( [ 'vsp_page' => $pageId ] )
+				->caller( __METHOD__ )
+				->execute();
+			return new PageIndexState( $pageId, $generation, $revisionId, null, $namespace, $dbKey, null );
+		}, IDatabase::ATOMIC_CANCELABLE );
+	}
+
+	public function getState( int $pageId ): ?PageIndexState {
+		self::validateId( $pageId );
+		return $this->readState( $pageId, false );
+	}
+
+	/**
+	 * The input hash must cover the embedding identity as well as the provider input.
+	 * @param list<string> $inputHashes Lowercase hexadecimal SHA-256 digests
+	 * @return array<string,list<float>> Vectors indexed by input hash
+	 */
+	public function getReusableVectors( int $pageId, array $inputHashes ): array {
+		self::validateId( $pageId );
+		if ( !$inputHashes ) {
+			return [];
+		}
+
+		$hashes = array_map( fn ( string $hash ): string => self::binaryHash( $hash ), $inputHashes );
+		$rows = $this->primaryDb->newSelectQueryBuilder()
+			->select( [ 'vsc_input_hash', 'vector_json' => 'VEC_ToText(vsc_embedding)' ] )
+			->from( self::CHUNK )
+			->where( [ 'vsc_page' => $pageId, 'vsc_input_hash' => $hashes ] )
+			->orderBy( 'vsc_ordinal' )
+			->caller( __METHOD__ )
+			->fetchResultSet();
+		$vectors = [];
+		foreach ( $rows as $row ) {
+			$hash = bin2hex( $row->vsc_input_hash );
+			$vectors[$hash] ??= EmbeddingVector::normalize(
+				json_decode( $row->vector_json, true, 512, JSON_THROW_ON_ERROR )
+			);
+		}
+		return $vectors;
+	}
+
+	/**
+	 * Replace a page's chunks and publish its revision and embedding key in one transaction.
+	 * @param list<IndexedChunk> $chunks In display order; an empty list is a valid publication
+	 * @param string $embeddingKey Lowercase hexadecimal SHA-256 embedding identity
+	 * @return bool Whether this snapshot was still current at publication time
+	 */
+	public function replaceChunks( PageIndexState $expected, array $chunks, string $embeddingKey ): bool {
+		if ( $expected->desiredRevision === null || !array_is_list( $chunks ) ) {
+			throw new InvalidArgumentException( 'Publishing chunks requires a revision and a list of chunks.' );
+		}
+
+		$key = self::binaryHash( $embeddingKey );
+		$rows = [];
+		foreach ( $chunks as $ordinal => $chunk ) {
+			$encodedVector = json_encode( $chunk->embedding, JSON_THROW_ON_ERROR );
+			$rows[] = [
+				'vsc_page' => $expected->pageId,
+				'vsc_ordinal' => $ordinal,
+				'vsc_input_hash' => self::binaryHash( $chunk->inputHash ),
+				'vsc_section' => $chunk->section,
+				'vsc_text' => $chunk->text,
+				'vsc_embedding' => new RawSQLValue( 'VEC_FromText(' . $this->primaryDb->addQuotes( $encodedVector ) . ')' ),
+			];
+		}
+
+		return $this->primaryDb->doAtomicSection( __METHOD__, function () use ( $expected, $key, $rows ): bool {
+			if ( !$this->matchesExpected( $expected ) ) {
+				return false;
+			}
+			$this->deleteChunks( $expected->pageId );
+			if ( $rows ) {
+				$this->primaryDb->newInsertQueryBuilder()
+					->insertInto( self::CHUNK )
+					->rows( $rows )
+					->caller( __METHOD__ )
+					->execute();
+			}
+			$this->primaryDb->newUpdateQueryBuilder()
+				->update( self::PAGE )
+				->set( [ 'vsp_indexed_rev' => $expected->desiredRevision, 'vsp_embedding_key' => $key ] )
+				->where( [ 'vsp_page' => $expected->pageId ] )
+				->caller( __METHOD__ )
+				->execute();
+			return true;
+		}, IDatabase::ATOMIC_CANCELABLE );
+	}
+
+	/**
+	 * Delete chunks for the current tombstone. Retain its state row to preserve the fence.
+	 * @return bool Whether the expected tombstone is still current
+	 */
+	public function purge( PageIndexState $expected ): bool {
+		if ( $expected->desiredRevision !== null ) {
+			throw new InvalidArgumentException( 'Purging requires a state with no desired revision.' );
+		}
+		return $this->primaryDb->doAtomicSection( __METHOD__, function () use ( $expected ): bool {
+			if ( !$this->matchesExpected( $expected ) ) {
+				return false;
+			}
+			$this->deleteChunks( $expected->pageId );
+			return true;
+		}, IDatabase::ATOMIC_CANCELABLE );
+	}
+
+	private function readState( int $pageId, bool $lock ): ?PageIndexState {
+		$query = $this->primaryDb->newSelectQueryBuilder()
+			->select( [
+				'vsp_page', 'vsp_generation', 'vsp_desired_rev', 'vsp_indexed_rev',
+				'vsp_namespace', 'vsp_dbkey', 'vsp_embedding_key',
+			] )
+			->from( self::PAGE )
+			->where( [ 'vsp_page' => $pageId ] )
+			->caller( __METHOD__ );
+		if ( $lock ) {
+			$query->forUpdate();
+		}
+		$row = $query->fetchRow();
+		if ( !$row ) {
+			return null;
+		}
+		return new PageIndexState(
+			(int)$row->vsp_page,
+			(int)$row->vsp_generation,
+			$row->vsp_desired_rev === null ? null : (int)$row->vsp_desired_rev,
+			$row->vsp_indexed_rev === null ? null : (int)$row->vsp_indexed_rev,
+			(int)$row->vsp_namespace,
+			$row->vsp_dbkey,
+			$row->vsp_embedding_key === null ? null : bin2hex( $row->vsp_embedding_key )
+		);
+	}
+
+	private function matchesExpected( PageIndexState $expected ): bool {
+		$current = $this->readState( $expected->pageId, true );
+		return $current !== null && $current->generation === $expected->generation &&
+			$current->desiredRevision === $expected->desiredRevision &&
+			$current->indexedRevision === $expected->indexedRevision &&
+			$current->namespace === $expected->namespace && $current->dbKey === $expected->dbKey &&
+			$current->embeddingKey === $expected->embeddingKey;
+	}
+
+	private function deleteChunks( int $pageId ): void {
+		$this->primaryDb->newDeleteQueryBuilder()
+			->deleteFrom( self::CHUNK )
+			->where( [ 'vsc_page' => $pageId ] )
+			->caller( __METHOD__ )
+			->execute();
+	}
+
+	private static function validateId( int $id ): void {
+		if ( $id < 1 || $id > self::MAX_PAGE_OR_REVISION_ID ) {
+			throw new InvalidArgumentException( 'Page and revision IDs must be positive unsigned integers.' );
+		}
+	}
+
+	private static function binaryHash( string $hash ): string {
+		if ( !preg_match( '/\A[0-9a-f]{64}\z/', $hash ) ) {
+			throw new InvalidArgumentException( 'Expected a lowercase hexadecimal SHA-256 digest.' );
+		}
+		return hex2bin( $hash );
+	}
+}

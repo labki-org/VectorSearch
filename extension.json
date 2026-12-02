@@ -11,7 +11,13 @@
     "MediaWiki\\Extension\\VectorSearch\\": "includes/"
   },
   "Hooks": {
-    "LoadExtensionSchemaUpdates": "MediaWiki\\Extension\\VectorSearch\\SchemaHooks::onLoadExtensionSchemaUpdates"
+    "LoadExtensionSchemaUpdates": "MediaWiki\\Extension\\VectorSearch\\SchemaHooks::onLoadExtensionSchemaUpdates",
+    "PageSaveComplete": "MediaWiki\\Extension\\VectorSearch\\Indexing\\LifecycleHooks::onPageSaveComplete",
+    "PageMoveComplete": "MediaWiki\\Extension\\VectorSearch\\Indexing\\LifecycleHooks::onPageMoveComplete",
+    "PageDeleteComplete": "MediaWiki\\Extension\\VectorSearch\\Indexing\\LifecycleHooks::onPageDeleteComplete",
+    "PageUndeleteComplete": "MediaWiki\\Extension\\VectorSearch\\Indexing\\LifecycleHooks::onPageUndeleteComplete",
+    "AfterImportPage": "MediaWiki\\Extension\\VectorSearch\\Indexing\\LifecycleHooks::onAfterImportPage",
+    "ArticleRevisionVisibilitySet": "MediaWiki\\Extension\\VectorSearch\\Indexing\\LifecycleHooks::onArticleRevisionVisibilitySet"
   },
   "config": {
     "VectorSearchEnabled": {
@@ -29,10 +35,20 @@
     "VectorSearchEmbeddingApiKey": {
       "value": "",
       "description": "API secret for the selected embedding endpoint."
+    },
+    "VectorSearchNamespaces": {
+      "value": [],
+      "description": "Namespace IDs that are approved for background indexing and the configured embedding provider."
     }
   },
   "manifest_version": 2,
   "ServiceWiringFiles": [
     "includes/ServiceWiring.php"
-  ]
+  ],
+  "JobClasses": {
+    "vectorSearchIndexPage": {
+      "class": "MediaWiki\\Extension\\VectorSearch\\Indexing\\IndexPageJob",
+      "needsPage": false
+    }
+  }
 }
