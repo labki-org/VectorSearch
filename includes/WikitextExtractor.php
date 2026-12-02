@@ -202,7 +202,7 @@ final class WikitextExtractor {
 			( $name = trim( $parts[1] ) ) !== '' && !ctype_digit( $name ) &&
 			( $value = trim( $parts[2] ) ) !== ''
 		) {
-			$values[] = $value;
+			$values[] = str_replace( '_', ' ', $name ) . ': ' . $value;
 		}
 	}
 
