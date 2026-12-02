@@ -128,6 +128,11 @@ PHP
     wiki env VECTORSEARCH_SKIP_FIXTURE_QUEUE=1 php maintenance/run.php /vectorsearch/tests/IndexJobProbe.php edit
     wiki env VECTORSEARCH_SKIP_FIXTURE_QUEUE=1 php maintenance/run.php /vectorsearch/tests/IndexJobProbe.php untracked
     wiki php /vectorsearch/tests/http-search.php lag-pending
+    maintenance /vectorsearch/maintenance/ReconcileIndex.php --all --queue
+    maintenance runJobs --type vectorSearchIndexPage --maxjobs 30
+    wiki php /vectorsearch/tests/http-search.php lag-current
+    maintenance /vectorsearch/tests/IndexJobProbe.php lag-cap
+    wiki php /vectorsearch/tests/http-search.php lag-cap
 else
     if result="$(maintenance update --quick 2>&1)"; then
         echo "The updater unexpectedly enabled VectorSearch on MariaDB 10.11." >&2
