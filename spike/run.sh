@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if (($# > 1)) || [[ ${1:-} != "" && $1 != "--benchmark" ]]; then
+    echo "Usage: bash spike/run.sh [--benchmark]" >&2
+    exit 2
+fi
+
 spike_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 project="vectorsearch-spike-$(date +%s)-$$"
 compose=(docker compose -p "$project" -f "$spike_dir/compose.yaml")
@@ -28,6 +33,19 @@ wiki php maintenance/run.php install --dbserver=db --dbtype=mysql \
     --pass=disposable-admin 'VectorSearch Spike' Admin
 wiki sh -c 'printf "\nwfLoadExtension( '\''VectorSearchSpike'\'', '\''/spike/extension.json'\'' );\n" >> LocalSettings.php'
 wiki php maintenance/run.php update --quick
+if [[ ${1:-} == "--benchmark" ]]; then
+    wiki php maintenance/run.php /spike/Benchmark.php
+    "${compose[@]}" exec -T db sh -c '
+        if [ -r /sys/fs/cgroup/memory.peak ]; then
+            printf "Database container memory peak (bytes): "
+            cat /sys/fs/cgroup/memory.peak
+        else
+            echo "Database container memory peak unavailable"
+        fi
+    '
+    exit 0
+fi
+
 wiki php maintenance/run.php /spike/Probe.php --seed
 wiki php maintenance/run.php update --quick
 wiki php maintenance/run.php /spike/Probe.php
