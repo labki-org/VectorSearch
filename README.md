@@ -1,10 +1,10 @@
 # VectorSearch for MediaWiki
 
-VectorSearch is a standalone extension that stores embeddings in MediaWiki's MariaDB database. The current development version provides the schema, asynchronous indexing, and an authenticated search API.
+VectorSearch is a standalone extension that stores embeddings in MediaWiki's MariaDB database. It provides asynchronous indexing, an authenticated Action API, and a browser search form.
 
-## Development installation
+## Installation
 
-Use MediaWiki 1.46 and MariaDB 11.8.10 or later. Place this repository in the wiki's `extensions/VectorSearch` directory. Add this to `LocalSettings.php`:
+Use MediaWiki 1.46 and MariaDB 11.8.10 or later. The release was tested on stock MediaWiki 1.46.2 with MariaDB 11.8.10. On MariaDB 10.11, leave VectorSearch disabled. Place this repository in the wiki's `extensions/VectorSearch` directory. Add this to `LocalSettings.php`:
 
 ```php
 wfLoadExtension( 'VectorSearch' );
@@ -13,9 +13,13 @@ $wgVectorSearchEnabled = true;
 
 Run `php maintenance/run.php update` to create the extension tables. Loading the extension alone leaves storage disabled by default. Turning off `$wgVectorSearchEnabled` skips the extension schema hook and preserves its tables.
 
+## Upgrading
+
+Replace the extension checkout with the release, run `php maintenance/run.php update` from the MediaWiki install directory, and restart the job runner. Existing chunks stay searchable when the embedding endpoint, model, and extraction policy are unchanged. Upgrading from an earlier development version with structured indexing enabled changes the extraction policy. Run reconciliation with `--all --queue` to rebuild those chunks under the new policy.
+
 ## Background indexing
 
-The development adapter supports the OpenAI-compatible HTTPS embeddings endpoint with 768-dimensional float output. Set `$wgVectorSearchNamespaces` to a list of approved namespace IDs to enable indexing. The default is an empty list. Set `$wgVectorSearchEmbeddingEndpoint` to the operator-approved endpoint, `$wgVectorSearchEmbeddingModel` to the model name (default `text-embedding-3-small`), and `$wgVectorSearchEmbeddingApiKey` from a deployment secret. Only approve namespaces whose eligible source can be sent to the selected provider. Run the MediaWiki job worker to process changes. Restart old workers when changing the provider so a single configuration owns publication.
+The embedding adapter supports OpenAI-compatible HTTPS endpoints that return 768-dimensional float vectors. Set `$wgVectorSearchNamespaces` to a list of approved namespace IDs to enable indexing. The default is an empty list. Set `$wgVectorSearchEmbeddingEndpoint` to the operator-approved endpoint, `$wgVectorSearchEmbeddingModel` to the model name (default `text-embedding-3-small`), and `$wgVectorSearchEmbeddingApiKey` from a deployment secret. Only approve namespaces whose eligible source can be sent to the selected provider. Run the MediaWiki job worker to process changes. Restart old workers when changing the provider so a single configuration owns publication.
 
 Set `$wgVectorSearchIndexStructuredValues = true;` to index literal named template arguments with their field names. For example, `|review_status=Proposed` becomes `review status: Proposed` and `[[Status::Proposed]]` becomes `Status: Proposed`. This is off by default. Tables and parser functions remain excluded, and extraction uses raw source without template expansion. Enable it only if these values can be sent to the embedding provider and included in search excerpts. After changing the setting, restart workers and use reconciliation to rebuild the index. Search uses chunks from the active policy as they become available.
 
