@@ -4,6 +4,8 @@ use MediaWiki\Extension\VectorSearch\Embedding\MediaWikiEmbeddingTransport;
 use MediaWiki\Extension\VectorSearch\Embedding\OpenAIEmbeddingProvider;
 use MediaWiki\Extension\VectorSearch\Indexing\ChunkPlanner;
 use MediaWiki\Extension\VectorSearch\Indexing\Indexer;
+use MediaWiki\Extension\VectorSearch\Indexing\ReconcileScheduler;
+use MediaWiki\Extension\VectorSearch\Indexing\Reconciler;
 use MediaWiki\Extension\VectorSearch\Search\SearchEngine;
 use MediaWiki\Extension\VectorSearch\Source\MediaWikiPageSource;
 use MediaWiki\Extension\VectorSearch\Storage\IndexStore;
@@ -40,6 +42,23 @@ return [
 			new ChunkPlanner( new WikitextChunker( $extractor ) ),
 			$services->getService( 'VectorSearch.EmbeddingKey' ),
 			static fn () => $services->getService( 'VectorSearch.EmbeddingProvider' )
+		);
+	},
+	'VectorSearch.Reconciler' => static function ( MediaWikiServices $services ): Reconciler {
+		return new Reconciler(
+			$services->getConnectionProvider(),
+			$services->getService( 'VectorSearch.PageSource' ),
+			$services->getService( 'VectorSearch.IndexStore' ),
+			$services->getJobQueueGroup(),
+			$services->getMainConfig()->get( 'VectorSearchNamespaces' ),
+			$services->getService( 'VectorSearch.EmbeddingKey' )
+		);
+	},
+	'VectorSearch.ReconcileScheduler' => static function ( MediaWikiServices $services ): ReconcileScheduler {
+		return new ReconcileScheduler(
+			$services->getMainObjectStash(),
+			$services->getJobQueueGroup(),
+			(int)$services->getMainConfig()->get( 'VectorSearchReconcileInterval' )
 		);
 	},
 	'VectorSearch.SearchEngine' => static function ( MediaWikiServices $services ): SearchEngine {

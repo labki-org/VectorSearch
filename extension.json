@@ -40,6 +40,10 @@
       "value": [],
       "description": "Namespace IDs that are approved for background indexing and the configured embedding provider."
     },
+    "VectorSearchReconcileInterval": {
+      "value": 900,
+      "description": "Minimum seconds between automatic index reconciliation passes, started by edits and searches. Set to 0 to disable."
+    },
     "VectorSearchIndexStructuredValues": {
       "value": false,
       "description": "Include literal named template values and semantic property links in indexed source."
@@ -52,6 +56,10 @@
   "JobClasses": {
     "vectorSearchIndexPage": {
       "class": "MediaWiki\\Extension\\VectorSearch\\Indexing\\IndexPageJob",
+      "needsPage": false
+    },
+    "vectorSearchReconcile": {
+      "class": "MediaWiki\\Extension\\VectorSearch\\Indexing\\ReconcileJob",
       "needsPage": false
     }
   },
