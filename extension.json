@@ -85,5 +85,13 @@
         "vectorsearch-failed"
       ]
     }
+  },
+  "GrantPermissions": {
+    "vectorsearch": {
+      "vectorsearch": true
+    }
+  },
+  "GrantPermissionGroups": {
+    "vectorsearch": "general"
   }
 }
