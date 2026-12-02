@@ -20,5 +20,6 @@
   "vectorsearch-loading": "Searching…",
   "vectorsearch-empty": "No results.",
   "vectorsearch-failed": "Vector search is unavailable. Try again or use keyword search.",
-  "vectorsearch-noscript": "Enable JavaScript to use this form, or search through the Action API."
+  "vectorsearch-noscript": "Enable JavaScript to use this form, or search through the Action API.",
+  "grant-vectorsearch": "Search using vector similarity"
 }

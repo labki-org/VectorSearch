@@ -30,7 +30,7 @@ function hasSearchForm( CurlHandle $curl ): bool {
 		str_contains( $body, 'ext.vectorsearch' );
 }
 
-function login( CurlHandle $curl, string $user, string $password ): void {
+function canLogIn( CurlHandle $curl, string $user, string $password ): bool {
 	$token = requestApi( $curl, [ 'action' => 'query', 'meta' => 'tokens', 'type' => 'login' ] );
 	$result = requestApi( $curl, [
 		'action' => 'login',
@@ -38,7 +38,11 @@ function login( CurlHandle $curl, string $user, string $password ): void {
 		'lgpassword' => $password,
 		'lgtoken' => $token['query']['tokens']['logintoken'] ?? '',
 	], true );
-	expect( ( $result['login']['result'] ?? '' ) === 'Success', 'Could not log into the synthetic wiki.' );
+	return ( $result['login']['result'] ?? '' ) === 'Success';
+}
+
+function login( CurlHandle $curl, string $user, string $password ): void {
+	expect( canLogIn( $curl, $user, $password ), 'Could not log into the synthetic wiki.' );
 }
 
 $curl = curl_init();
@@ -48,6 +52,24 @@ curl_setopt_array( $curl, [
 	CURLOPT_TIMEOUT => 10,
 ] );
 $query = [ 'action' => 'vectorsearch', 'query' => 'method', 'namespace' => '0' ];
+$scenario = $argv[1] ?? '';
+if ( $scenario === 'bot-revoked' ) {
+	expect( !canLogIn( $curl, 'Admin@VectorSearchFixture', str_repeat( 'e', 32 ) ),
+		'An invalidated bot password still authenticated.' );
+	echo "VectorSearch bot credential revocation passed.\n";
+	exit;
+}
+if ( $scenario === 'bot-grants' ) {
+	login( $curl, 'Admin@BasicFixture', str_repeat( 'b', 32 ) );
+	expect( isset( requestApi( $curl, $query, true )['error'] ),
+		'A bot without the vectorsearch grant received results.' );
+	curl_setopt( $curl, CURLOPT_COOKIELIST, 'ALL' );
+	login( $curl, 'Admin@VectorSearchFixture', str_repeat( 'e', 32 ) );
+	$result = requestApi( $curl, $query, true );
+	expect( count( $result['vectorsearch']['results'] ?? [] ) === 1, 'The scoped bot received no result.' );
+	echo "VectorSearch bot grant fixture passed.\n";
+	exit;
+}
 expect( isset( requestApi( $curl, $query, true )['error'] ), 'Anonymous search unexpectedly succeeded.' );
 expect( !hasSearchForm( $curl ), 'Anonymous visitor received the search form.' );
 login( $curl, 'Reader', 'disposable-reader' );

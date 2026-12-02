@@ -90,6 +90,11 @@ PHP
     cat /tmp/vectorsearch-http-server
     exit 1'
     wiki php /vectorsearch/tests/http-search.php
+    maintenance createBotPassword --appid BasicFixture --grants basic Admin bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb >/dev/null
+    maintenance createBotPassword --appid VectorSearchFixture --grants basic,vectorsearch Admin eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee >/dev/null
+    wiki php /vectorsearch/tests/http-search.php bot-grants
+    maintenance invalidateBotPasswords --user Admin
+    wiki php /vectorsearch/tests/http-search.php bot-revoked
     wiki env VECTORSEARCH_SKIP_FIXTURE_QUEUE=1 php maintenance/run.php /vectorsearch/tests/IndexJobProbe.php stale
     wiki php /vectorsearch/tests/http-search.php stale
     dry_run="$(maintenance /vectorsearch/maintenance/ReconcileIndex.php --limit=1)"
