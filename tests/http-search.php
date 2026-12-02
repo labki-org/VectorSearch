@@ -1,0 +1,66 @@
+<?php
+
+function requestApi( CurlHandle $curl, array $params, bool $post = false ): array {
+	$params += [ 'format' => 'json', 'formatversion' => 2 ];
+	$payload = http_build_query( $params );
+	curl_setopt( $curl, CURLOPT_URL, 'http://127.0.0.1/api.php' . ( $post ? '' : "?$payload" ) );
+	if ( $post ) {
+		curl_setopt( $curl, CURLOPT_POSTFIELDS, $payload );
+	} else {
+		curl_setopt( $curl, CURLOPT_HTTPGET, true );
+	}
+	$body = curl_exec( $curl );
+	if ( $body === false ) {
+		throw new RuntimeException( 'Could not contact the local API fixture.' );
+	}
+	return json_decode( $body, true, 32, JSON_THROW_ON_ERROR );
+}
+
+function expect( bool $condition, string $message ): void {
+	if ( !$condition ) {
+		throw new RuntimeException( $message );
+	}
+}
+
+function login( CurlHandle $curl, string $user, string $password ): void {
+	$token = requestApi( $curl, [ 'action' => 'query', 'meta' => 'tokens', 'type' => 'login' ] );
+	$result = requestApi( $curl, [
+		'action' => 'login',
+		'lgname' => $user,
+		'lgpassword' => $password,
+		'lgtoken' => $token['query']['tokens']['logintoken'] ?? '',
+	], true );
+	expect( ( $result['login']['result'] ?? '' ) === 'Success', 'Could not log into the synthetic wiki.' );
+}
+
+$curl = curl_init();
+curl_setopt_array( $curl, [
+	CURLOPT_COOKIEFILE => '',
+	CURLOPT_RETURNTRANSFER => true,
+	CURLOPT_TIMEOUT => 10,
+] );
+$query = [ 'action' => 'vectorsearch', 'query' => 'method', 'namespace' => '0' ];
+expect( isset( requestApi( $curl, $query, true )['error'] ), 'Anonymous search unexpectedly succeeded.' );
+login( $curl, 'Reader', 'disposable-reader' );
+expect( isset( requestApi( $curl, $query, true )['error'] ), 'A reader without the search right received results.' );
+curl_setopt( $curl, CURLOPT_COOKIELIST, 'ALL' );
+login( $curl, 'Admin', 'disposable-admin' );
+expect( isset( requestApi( $curl, $query )['error'] ), 'Search accepted a GET request.' );
+expect( isset( requestApi( $curl, array_replace( $query, [ 'namespace' => '1' ] ), true )['error'] ),
+	'Search accepted a namespace that is not approved.' );
+
+$chunks = requestApi( $curl, $query + [ 'mode' => 'chunk' ], true );
+$excerpts = array_column( $chunks['vectorsearch']['results'] ?? [], 'excerpt' );
+if ( ( $argv[1] ?? '' ) === 'stale' ) {
+	expect( $excerpts === [], 'Search exposed an outdated excerpt before the next job ran.' );
+} else {
+	expect( $excerpts === [ 'Revised text.', 'Stable method.' ], 'Chunk search did not return the current revision.' );
+	$pages = requestApi( $curl, $query + [ 'mode' => 'page' ], true );
+	$hits = $pages['vectorsearch']['results'] ?? [];
+	expect( count( $hits ) === 1 && $hits[0]['title'] === 'VectorSearch queue fixture' &&
+		$hits[0]['revid'] > 0 && is_numeric( $hits[0]['distance'] ) && (float)$hits[0]['distance'] === 0.0, 'Page grouping did not publish a usable match.' );
+	$unavailable = requestApi( $curl, array_replace( $query, [ 'query' => 'fixture provider unavailable' ] ), true );
+	expect( ( $unavailable['error']['code'] ?? '' ) === 'vectorsearch-provider',
+		'Provider failure did not return the expected sanitized error.' );
+}
+echo "VectorSearch HTTP fixture passed.\n";

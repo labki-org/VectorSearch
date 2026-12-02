@@ -1,6 +1,6 @@
 # VectorSearch for MediaWiki
 
-VectorSearch is a standalone extension that stores embeddings in MediaWiki's MariaDB database. The current development version provides the schema and asynchronous indexing. The search interface is under development.
+VectorSearch is a standalone extension that stores embeddings in MediaWiki's MariaDB database. The current development version provides the schema, asynchronous indexing, and an authenticated search API.
 
 ## Development installation
 
@@ -16,5 +16,11 @@ Run `php maintenance/run.php update` to create the extension tables. Loading the
 ## Background indexing
 
 The development adapter supports the OpenAI-compatible HTTPS embeddings endpoint with 768-dimensional float output. Set `$wgVectorSearchNamespaces` to a list of approved namespace IDs to enable indexing. The default is an empty list. Set `$wgVectorSearchEmbeddingEndpoint` to the operator-approved endpoint, `$wgVectorSearchEmbeddingModel` to the model name (default `text-embedding-3-small`), and `$wgVectorSearchEmbeddingApiKey` from a deployment secret. Only approve namespaces whose eligible source can be sent to the selected provider. Run the MediaWiki job worker to process changes. Existing pages can be indexed by saving an edit. The indexing worker excludes template content and never expands transclusions. Restart old workers when changing the provider so a single configuration owns publication.
+
+## Search API
+
+Send an authenticated POST to `api.php` with `action=vectorsearch`, `query`, and `format=json`. Optional parameters are `namespace`, `limit` (1–50, default 10), and `mode` (`page` or `chunk`). Results contain the current page and revision IDs, title, section, excerpt, and cosine distance. Lower distances indicate closer matches. Page mode returns the best visible chunk for each page. Results can be shorter than requested when candidate pages are stale or unreadable.
+
+The caller needs the wiki `read` and `vectorsearch` rights. The extension grants `vectorsearch` to sysops by default. Configure a MediaWiki rate limit before granting it to other users, for example `$wgRateLimits['vectorsearch']['user'] = [ 30, 60 ];`. Queries are sent to the configured embedding provider. Disable debug SQL and HTTP request logging when using private content.
 
 See [testing](tests/README.md) for local checks, the MediaWiki/MariaDB integration suite, and the disposable storage spike.

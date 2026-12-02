@@ -4,6 +4,7 @@ use MediaWiki\Extension\VectorSearch\Embedding\MediaWikiEmbeddingTransport;
 use MediaWiki\Extension\VectorSearch\Embedding\OpenAIEmbeddingProvider;
 use MediaWiki\Extension\VectorSearch\Indexing\ChunkPlanner;
 use MediaWiki\Extension\VectorSearch\Indexing\Indexer;
+use MediaWiki\Extension\VectorSearch\Search\SearchEngine;
 use MediaWiki\Extension\VectorSearch\Source\MediaWikiPageSource;
 use MediaWiki\Extension\VectorSearch\Storage\IndexStore;
 use MediaWiki\Extension\VectorSearch\WikitextChunker;
@@ -32,6 +33,17 @@ return [
 				$config->get( 'VectorSearchEmbeddingModel' )
 			),
 			static fn () => $services->getService( 'VectorSearch.EmbeddingProvider' )
+		);
+	},
+	'VectorSearch.SearchEngine' => static function ( MediaWikiServices $services ): SearchEngine {
+		$config = $services->getMainConfig();
+		return new SearchEngine(
+			$services->getService( 'VectorSearch.IndexStore' ),
+			$services->getService( 'VectorSearch.PageSource' ),
+			ChunkPlanner::embeddingKey(
+				$config->get( 'VectorSearchEmbeddingEndpoint' ),
+				$config->get( 'VectorSearchEmbeddingModel' )
+			)
 		);
 	},
 	'VectorSearch.EmbeddingProvider' => static function ( MediaWikiServices $services ): OpenAIEmbeddingProvider {

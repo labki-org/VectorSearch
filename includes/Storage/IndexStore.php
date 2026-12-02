@@ -176,6 +176,36 @@ final class IndexStore {
 		}, IDatabase::ATOMIC_CANCELABLE );
 	}
 
+	/**
+	 * Return a bounded set of exact matches for a single embedding configuration.
+	 * The caller must revalidate page identity and viewer permissions before exposing a row.
+	 *
+	 * @param list<float> $vector
+	 * @param list<int> $namespaces
+	 * @return list<object>
+	 */
+	public function findNearest( array $vector, string $embeddingKey, array $namespaces, int $limit ): array {
+		$encoded = json_encode( EmbeddingVector::normalize( $vector ), JSON_THROW_ON_ERROR );
+		$literal = $this->primaryDb->addQuotes( $encoded );
+		$rows = $this->primaryDb->newSelectQueryBuilder()
+			->select( [
+				'vsp_page', 'vsp_indexed_rev', 'vsp_namespace', 'vsp_dbkey', 'vsc_section', 'vsc_text',
+				'distance' => "VEC_DISTANCE_COSINE(vsc_embedding, VEC_FromText($literal))",
+			] )
+			->from( self::CHUNK )
+			->join( self::PAGE, null, 'vsc_page = vsp_page' )
+			->where( [
+				'vsp_namespace' => $namespaces,
+				'vsp_embedding_key' => self::binaryHash( $embeddingKey ),
+				'vsp_indexed_rev = vsp_desired_rev',
+			] )
+			->orderBy( [ 'distance', 'vsc_page', 'vsc_ordinal' ] )
+			->limit( $limit )
+			->caller( __METHOD__ )
+			->fetchResultSet();
+		return iterator_to_array( $rows, false );
+	}
+
 	private function readState( int $pageId, bool $lock ): ?PageIndexState {
 		$query = $this->primaryDb->newSelectQueryBuilder()
 			->select( [
