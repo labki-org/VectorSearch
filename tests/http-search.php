@@ -76,6 +76,11 @@ login( $curl, 'Reader', 'disposable-reader' );
 expect( isset( requestApi( $curl, $query, true )['error'] ), 'A reader without the search right received results.' );
 expect( !hasSearchForm( $curl ), 'A reader without the search right received the form.' );
 curl_setopt( $curl, CURLOPT_COOKIELIST, 'ALL' );
+login( $curl, 'ScopedReader', 'disposable-scoped' );
+$restricted = requestApi( $curl, $query, true );
+expect( isset( $restricted['vectorsearch']['results'] ) && $restricted['vectorsearch']['results'] === [],
+	'Search disclosed a result that the caller cannot read.' );
+curl_setopt( $curl, CURLOPT_COOKIELIST, 'ALL' );
 login( $curl, 'Admin', 'disposable-admin' );
 expect( hasSearchForm( $curl ), 'An authorized user could not use the search form.' );
 expect( isset( requestApi( $curl, $query )['error'] ), 'Search accepted a GET request.' );

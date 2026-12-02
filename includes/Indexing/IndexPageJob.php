@@ -15,6 +15,7 @@ final class IndexPageJob extends Job implements GenericParameterJob {
 
 	public function __construct( array $params ) {
 		parent::__construct( self::NAME, $params );
+		$this->executionFlags |= self::JOB_NO_EXPLICIT_TRX_ROUND;
 	}
 
 	public function allowRetries(): bool {

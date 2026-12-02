@@ -10,12 +10,14 @@ use MediaWiki\Extension\VectorSearch\Source\MediaWikiPageSource;
 use MediaWiki\Extension\VectorSearch\Source\PageSourceIdentity;
 use MediaWiki\Extension\VectorSearch\Storage\IndexedChunk;
 use MediaWiki\Extension\VectorSearch\Storage\IndexStore;
+use Wikimedia\Rdbms\LBFactory;
 
 final class Indexer {
 	/** @param Closure():EmbeddingProvider $provider */
 	public function __construct(
 		private readonly MediaWikiPageSource $source,
 		private readonly IndexStore $store,
+		private readonly LBFactory $dbFactory,
 		private readonly ChunkPlanner $planner,
 		private readonly string $embeddingKey,
 		private readonly Closure $provider
@@ -53,6 +55,8 @@ final class Indexer {
 			if ( !$this->isCurrent( $page ) ) {
 				return false;
 			}
+			// Commit desired state and release database locks before waiting on the provider.
+			$this->dbFactory->commitPrimaryChanges( __METHOD__ );
 			$embedded = ( $this->provider )()->embed( array_values( $batch ) );
 			if ( count( $embedded ) !== count( $batch ) ) {
 				throw new ProviderException( 'Embedding provider returned the wrong number of vectors.', false );
