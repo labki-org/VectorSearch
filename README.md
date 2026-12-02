@@ -15,7 +15,7 @@ Run `php maintenance/run.php update` to create the extension tables. Loading the
 
 ## Upgrading
 
-Replace the extension checkout with the release, run `php maintenance/run.php update` from the MediaWiki install directory, and restart the job runner. Existing chunks stay searchable when the embedding endpoint, model, and extraction policy are unchanged. Upgrading from an earlier development version with structured indexing enabled changes the extraction policy. Run reconciliation with `--all --queue` to rebuild those chunks under the new policy.
+Replace the extension checkout with the release, run `php maintenance/run.php update` from the MediaWiki install directory, and restart the job runner. Existing chunks stay searchable when the embedding endpoint, model, and extraction policy are unchanged. Upgrading from an earlier development version with structured indexing enabled changes the extraction policy. Run reconciliation with `--all --queue` to rebuild those chunks under the new policy. Upgrading from 0.1.0 to 0.1.1 needs no schema change or rebuild. Restart the job runner so it can run the new `vectorSearchReconcile` jobs.
 
 ## Background indexing
 
