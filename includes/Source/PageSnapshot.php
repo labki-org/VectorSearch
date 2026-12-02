@@ -11,11 +11,12 @@ final readonly class PageSnapshot extends PageSourceIdentity {
 	public function __construct(
 		int $pageId,
 		int $revisionId,
+		string $revisionTimestamp,
 		int $namespace,
 		string $dbKey,
 		string $displayTitle,
 		public string $text
 	) {
-		parent::__construct( $pageId, $revisionId, $namespace, $dbKey, $displayTitle );
+		parent::__construct( $pageId, $revisionId, $revisionTimestamp, $namespace, $dbKey, $displayTitle );
 	}
 }
