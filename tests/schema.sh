@@ -110,8 +110,9 @@ PHP
     wiki php /vectorsearch/tests/http-search.php stale
     dry_run="$(maintenance /vectorsearch/maintenance/ReconcileIndex.php --limit=1)"
     printf '%s\n' "$dry_run" | grep -F '"scanned":1,"pending":1,"queued":0,"nextAfter":1'
-    backfill="$(maintenance /vectorsearch/maintenance/ReconcileIndex.php --queue)"
-    printf '%s\n' "$backfill" | grep -E '"pending":[1-9][0-9]*,"queued":[1-9]'
+    # One queued job per batch at most, so two jobs require following the cursor.
+    backfill="$(maintenance /vectorsearch/maintenance/ReconcileIndex.php --all --queue --limit=1)"
+    printf '%s\n' "$backfill" | grep -E '"queued":([2-9]|[1-9][0-9]+),"nextAfter":null'
     maintenance runJobs --type vectorSearchIndexPage --maxjobs 30
     recovered="$(maintenance /vectorsearch/maintenance/ReconcileIndex.php)"
     printf '%s\n' "$recovered" | grep -F '"pending":0,"queued":0,"nextAfter":null'

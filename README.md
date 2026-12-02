@@ -19,7 +19,15 @@ The development adapter supports the OpenAI-compatible HTTPS embeddings endpoint
 
 ## Backfill and repair
 
-Run `php maintenance/run.php "$PWD/extensions/VectorSearch/maintenance/ReconcileIndex.php"` to inspect the first page of index state. Add `--queue` to enqueue work for missing, stale, or excluded entries. The command prints counts and a `nextAfter` page ID. Pass it as `--after` to continue until the cursor is null. Use `--limit` (1–1,000) to bound each scan. The regular MediaWiki job worker handles embedding and cleanup.
+Run `php maintenance/run.php "$PWD/extensions/VectorSearch/maintenance/ReconcileIndex.php"` to inspect the first batch of index state. Add `--queue` to enqueue work for missing, stale, or excluded entries. The command prints counts and a `nextAfter` page ID. Pass it as `--after` to resume at that cursor. Use `--limit` (1–1,000) to set the maximum number of page IDs per batch.
+
+Add `--all` to scan through the last batch in one invocation and print a single summary with totals and a null cursor. Schedule the following command from the MediaWiki install directory via cron or a systemd timer, alongside the regular MediaWiki job runner.
+
+```sh
+php maintenance/run.php "$PWD/extensions/VectorSearch/maintenance/ReconcileIndex.php" --all --queue
+```
+
+Reconciliation enqueues missing and stale work, including work left behind by abandoned jobs. The job runner handles embedding, cleanup, and the queue's retry timing.
 
 ## Search
 

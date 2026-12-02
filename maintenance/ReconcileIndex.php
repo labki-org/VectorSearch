@@ -11,10 +11,11 @@ final class VectorSearchReconcileIndex extends Maintenance {
 	public function __construct() {
 		parent::__construct();
 		$this->requireExtension( 'VectorSearch' );
-		$this->addDescription( 'Inspect or queue a bounded batch of wiki pages and existing VectorSearch entries.' );
+		$this->addDescription( 'Inspect or queue wiki pages and existing VectorSearch entries in bounded batches.' );
 		$this->addOption( 'queue', 'Enqueue work for pending pages. Default: inspect only.' );
+		$this->addOption( 'all', 'Continue through every batch and print totals. Default: one batch.' );
 		$this->addOption( 'after', 'Resume after this page ID.', false, true );
-		$this->addOption( 'limit', 'Maximum page IDs to inspect (1–1000, default 100).', false, true );
+		$this->addOption( 'limit', 'Maximum page IDs per batch (1–1000, default 100).', false, true );
 	}
 
 	public function execute(): void {
@@ -37,6 +38,21 @@ final class VectorSearchReconcileIndex extends Maintenance {
 		$embeddingKey = ChunkPlanner::embeddingKey(
 			$config->get( 'VectorSearchEmbeddingEndpoint' ), $config->get( 'VectorSearchEmbeddingModel' )
 		);
+		$totals = [ 'scanned' => 0, 'pending' => 0, 'queued' => 0 ];
+		do {
+			$batch = $this->reconcileBatch( $services, $namespaces, $embeddingKey, $after, $limit );
+			foreach ( $totals as $key => $total ) {
+				$totals[$key] = $total + $batch[$key];
+			}
+			$after = $batch['nextAfter'];
+		} while ( $this->hasOption( 'all' ) && $after !== null );
+
+		$this->output( json_encode( $totals + [ 'nextAfter' => $after ], JSON_THROW_ON_ERROR ) . "\n" );
+	}
+
+	private function reconcileBatch(
+		MediaWikiServices $services, array $namespaces, string $embeddingKey, int $after, int $limit
+	): array {
 		$db = $this->getPrimaryDB();
 		$current = $namespaces ? $db->newSelectQueryBuilder()
 			->select( 'page_id' )
@@ -79,12 +95,12 @@ final class VectorSearchReconcileIndex extends Maintenance {
 			}
 		}
 
-		$this->output( json_encode( [
+		return [
 			'scanned' => count( $pageIds ),
 			'pending' => $pending,
 			'queued' => $queued,
 			'nextAfter' => $hasMore ? end( $pageIds ) : null,
-		], JSON_THROW_ON_ERROR ) . "\n" );
+		];
 	}
 
 	private function matches( PageSourceIdentity $page, ?PageIndexState $state, string $embeddingKey ): bool {
