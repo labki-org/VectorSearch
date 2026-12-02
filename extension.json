@@ -17,7 +17,22 @@
     "VectorSearchEnabled": {
       "value": false,
       "description": "Enable the VectorSearch schema on a supported MariaDB server."
+    },
+    "VectorSearchEmbeddingEndpoint": {
+      "value": "",
+      "description": "Operator-approved HTTPS embeddings endpoint."
+    },
+    "VectorSearchEmbeddingModel": {
+      "value": "text-embedding-3-small",
+      "description": "Model used to embed input text."
+    },
+    "VectorSearchEmbeddingApiKey": {
+      "value": "",
+      "description": "API secret for the selected embedding endpoint."
     }
   },
-  "manifest_version": 2
+  "manifest_version": 2,
+  "ServiceWiringFiles": [
+    "includes/ServiceWiring.php"
+  ]
 }
