@@ -98,10 +98,11 @@ $decision = file_get_contents( __DIR__ . '/../fixtures/semantic-schemas-decision
 checkSame( 'Generated entity stays prose-only by default', [
 	[ 'section' => [], 'text' => 'A synthetic decision with a structured follow-up.' ],
 ], $chunker->chunk( $decision ) );
-checkSame( 'Opt-in adds literal generated-form values and the semantic property value', [
+checkSame( 'Opt-in keeps the names of generated-form fields and inline semantic properties', [
 	[
 		'section' => [],
-		'text' => "Proposed\nReview results\n\nA synthetic decision with a structured follow-up.\n\n"
+		'text' => "has pilot status: Proposed\nhas pilot next action: Review results\n\n"
+			. "A synthetic decision with a structured follow-up.\n\n"
 			. 'Has independent note: Check calibration',
 	],
 ], $structured->chunk( $decision ) );
@@ -123,7 +124,10 @@ $mixedStructured = <<<'WIKI'
 [[File:Sample|caption]]
 WIKI;
 checkSame( 'Structured values exclude parser functions, nested constructs, positional arguments and tables', [
-	[ 'section' => [], 'text' => "a link label with a=b\nHas outcome: Reviewed\n\n\nRelated detail" ],
+	[
+		'section' => [],
+		'text' => "summary: a link label with a=b\nafter: Has outcome: Reviewed\n\n\nsummary: Related detail",
+	],
 ], $structured->chunk( $mixedStructured ) );
 checkSame( 'Opt-in still fails closed for an unclosed template and link', [
 	[ 'section' => [], 'text' => 'Visible.' ],

@@ -1,5 +1,6 @@
 <?php
 
+use MediaWiki\Extension\VectorSearch\Embedding\EmbeddingVector;
 use MediaWiki\Extension\VectorSearch\Indexing\ChunkPlanner;
 use MediaWiki\Extension\VectorSearch\WikitextChunker;
 
@@ -15,6 +16,15 @@ $endpoint = 'embedding-endpoint';
 $key = $planner->embeddingKey( $endpoint, 'model-a' );
 $otherKey = $planner->embeddingKey( $endpoint, 'model-b' );
 $structuredKey = $planner->embeddingKey( $endpoint, 'model-a', true );
+$preFieldNamesKey = hash( 'sha256', json_encode( [
+	'wikitext-source-structured-1', $endpoint, 'model-a', EmbeddingVector::DIMENSIONS,
+], JSON_THROW_ON_ERROR ) );
+$existingDefaultKey = hash( 'sha256', json_encode( [
+	'wikitext-source-1', $endpoint, 'model-a', EmbeddingVector::DIMENSIONS,
+], JSON_THROW_ON_ERROR ) );
+if ( $structuredKey === $preFieldNamesKey || $key !== $existingDefaultKey ) {
+	throw new RuntimeException( 'Field names must invalidate existing structured vectors while preserving the default key.' );
+}
 $source = "Lead.\n== Measurements ==\nRun 42 yielded 3.2 volts.\n{{Private|token=excluded}}";
 $chunks = $planner->plan( 'Bench', $source, $key );
 $expected = "Bench\nMeasurements\n\nRun 42 yielded 3.2 volts.";
