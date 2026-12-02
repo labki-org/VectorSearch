@@ -8,7 +8,9 @@ php -l spike/Probe.php
 php -l spike/Benchmark.php
 php -r 'json_decode(file_get_contents("spike/extension.json"), true, 512, JSON_THROW_ON_ERROR);'
 bash -n tests/schema.sh
-php -l includes/SchemaHooks.php
+for source in includes/*.php includes/Embedding/*.php; do
+    php -l "$source"
+done
 php -l tests/SchemaProbe.php
 php -r 'json_decode(file_get_contents("extension.json"), true, 512, JSON_THROW_ON_ERROR);'
 for test in tests/unit/*Test.php; do

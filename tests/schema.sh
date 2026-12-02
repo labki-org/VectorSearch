@@ -49,6 +49,8 @@ maintenance update --quick
 probe --absent
 wiki sh -c 'cat >> LocalSettings.php' <<'PHP'
 $wgVectorSearchEnabled = true;
+$wgVectorSearchEmbeddingEndpoint = 'https://fixture.invalid/v1/embeddings';
+$wgVectorSearchEmbeddingApiKey = 'fixture-only';
 PHP
 
 if [[ "$1" == supported ]]; then

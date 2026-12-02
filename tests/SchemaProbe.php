@@ -1,6 +1,8 @@
 <?php
 
+use MediaWiki\Extension\VectorSearch\Embedding\EmbeddingProvider;
 use MediaWiki\Maintenance\Maintenance;
+use MediaWiki\MediaWikiServices;
 
 require_once '/var/www/html/maintenance/Maintenance.php';
 
@@ -28,6 +30,10 @@ final class VectorSearchSchemaProbe extends Maintenance {
 		$literal = 'VEC_FromText(' . $db->addQuotes( json_encode( $vector, JSON_THROW_ON_ERROR ) ) . ')';
 		$chunks = $db->tableName( 'vectorsearch_chunk' );
 		if ( $this->hasOption( 'seed' ) ) {
+			$provider = MediaWikiServices::getInstance()->getService( 'VectorSearch.EmbeddingProvider' );
+			if ( !$provider instanceof EmbeddingProvider ) {
+				$this->fatalError( 'The embedding provider did not load through MediaWiki services.' );
+			}
 			$db->newInsertQueryBuilder()
 				->insertInto( 'vectorsearch_page' )
 				->row( [
