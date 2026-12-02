@@ -50,5 +50,21 @@
       "class": "MediaWiki\\Extension\\VectorSearch\\Indexing\\IndexPageJob",
       "needsPage": false
     }
+  },
+  "APIModules": {
+    "vectorsearch": "MediaWiki\\Extension\\VectorSearch\\Search\\ApiVectorSearch"
+  },
+  "AvailableRights": [
+    "vectorsearch"
+  ],
+  "GroupPermissions": {
+    "sysop": {
+      "vectorsearch": true
+    }
+  },
+  "MessagesDirs": {
+    "VectorSearch": [
+      "i18n"
+    ]
   }
 }

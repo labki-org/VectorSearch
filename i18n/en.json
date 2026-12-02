@@ -1,0 +1,15 @@
+{
+  "@metadata": { "authors": [] },
+  "action-vectorsearch": "search using vector similarity",
+  "right-vectorsearch": "Search using vector similarity",
+  "apihelp-vectorsearch-summary": "Search current indexed wiki pages by semantic similarity.",
+  "apihelp-vectorsearch-param-query": "Text to match against the wiki index.",
+  "apihelp-vectorsearch-param-namespace": "Search these indexed namespaces.",
+  "apihelp-vectorsearch-param-limit": "Maximum number of results.",
+  "apihelp-vectorsearch-param-mode": "Return the best match per page or individual chunks.",
+  "apierror-vectorsearch-disabled": "Vector search is disabled on this wiki.",
+  "apierror-vectorsearch-namespace": "A requested namespace is outside the vector search scope.",
+  "apierror-vectorsearch-query": "Enter a nonempty, valid UTF-8 query no larger than 1,024 bytes.",
+  "apierror-vectorsearch-provider": "The embedding provider is unavailable or returned invalid data.",
+  "apierror-vectorsearch-storage": "The vector index is unavailable."
+}

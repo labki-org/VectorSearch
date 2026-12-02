@@ -76,6 +76,22 @@ PHP
     maintenance /vectorsearch/tests/IndexJobProbe.php edit
     maintenance runJobs --type vectorSearchIndexPage --maxjobs 10
     maintenance /vectorsearch/tests/IndexJobProbe.php updated
+    maintenance createAndPromote Reader disposable-reader
+    wiki sh -c 'cat >> LocalSettings.php' <<'PHP'
+$wgGroupPermissions['*']['read'] = false;
+PHP
+    wiki sh -c 'apache2-foreground >/tmp/vectorsearch-http-server 2>&1 &'
+    wiki sh -c 'for attempt in $(seq 1 15); do
+        if curl --silent --fail http://127.0.0.1/api.php >/dev/null; then
+            exit 0
+        fi
+        sleep 1
+    done
+    cat /tmp/vectorsearch-http-server
+    exit 1'
+    wiki php /vectorsearch/tests/http-search.php
+    maintenance /vectorsearch/tests/IndexJobProbe.php stale
+    wiki php /vectorsearch/tests/http-search.php stale
 else
     if result="$(maintenance update --quick 2>&1)"; then
         echo "The updater unexpectedly enabled VectorSearch on MariaDB 10.11." >&2

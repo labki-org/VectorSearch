@@ -11,7 +11,7 @@ require_once '/var/www/html/maintenance/Maintenance.php';
 final class VectorSearchIndexJobProbe extends Maintenance {
 	public function __construct() {
 		parent::__construct();
-		$this->addArg( 'step', 'create, edit, initial, or updated' );
+		$this->addArg( 'step', 'create, edit, stale, initial, or updated' );
 	}
 
 	public function execute(): void {
@@ -23,10 +23,14 @@ final class VectorSearchIndexJobProbe extends Maintenance {
 		$services = MediaWikiServices::getInstance();
 		$title = $services->getTitleFactory()->makeTitle( NS_MAIN, 'VectorSearch queue fixture' );
 		$page = $services->getWikiPageFactory()->newFromTitle( $title );
-		if ( $step === 'create' || $step === 'edit' ) {
+		if ( in_array( $step, [ 'create', 'edit', 'stale' ], true ) ) {
 			$admin = $services->getUserFactory()->newFromName( 'Admin' );
 			$updater = $page->newPageUpdater( $admin );
-			$text = $step === 'create' ? 'Starting text.' : 'Revised text.';
+			$text = match ( $step ) {
+				'create' => 'Starting text.',
+				'edit' => 'Revised text.',
+				'stale' => 'A change waiting for indexing.',
+			};
 			$updater->setContent( SlotRecord::MAIN, new WikitextContent( "$text\n== Protocol ==\nStable method." ) );
 			$revision = $updater->saveRevision( CommentStoreComment::newUnsavedComment( 'Synthetic index fixture' ) );
 			if ( !$revision || ( $step === 'create' && file_exists( '/tmp/vectorsearch-fixture-inputs' ) ) ) {
