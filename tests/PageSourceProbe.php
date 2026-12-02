@@ -119,6 +119,7 @@ final class VectorSearchPageSourceProbe extends Maintenance {
 	): void {
 		if ( !$actual || $actual->pageId !== $revision->getPageId() ||
 			$actual->revisionId !== $revision->getId() ||
+			$actual->revisionTimestamp !== $revision->getTimestamp() ||
 			$actual->namespace !== $title->getNamespace() ||
 			$actual->dbKey !== $title->getDBkey() ||
 			$actual->displayTitle !== $title->getPrefixedText()

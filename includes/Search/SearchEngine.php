@@ -44,6 +44,7 @@ final class SearchEngine {
 			$results[] = [
 				'pageid' => $current->pageId,
 				'revid' => $current->revisionId,
+				'timestamp' => wfTimestamp( TS_ISO_8601, $current->revisionTimestamp ),
 				'title' => $current->displayTitle,
 				'section' => $row->vsc_section,
 				'excerpt' => mb_strcut( $row->vsc_text, 0, 512, 'UTF-8' ),

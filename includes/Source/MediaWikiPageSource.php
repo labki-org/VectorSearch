@@ -43,6 +43,7 @@ final class MediaWikiPageSource {
 		return new PageSnapshot(
 			$page->getId(),
 			$page->getLatest(),
+			$revision->getTimestamp(),
 			$page->getNamespace(),
 			$page->getDBkey(),
 			$this->displayTitle( $page ),
@@ -61,10 +62,11 @@ final class MediaWikiPageSource {
 			return null;
 		}
 
-		[ $page ] = $source;
+		[ $page, $revision ] = $source;
 		return new PageSourceIdentity(
 			$page->getId(),
 			$page->getLatest(),
+			$revision->getTimestamp(),
 			$page->getNamespace(),
 			$page->getDBkey(),
 			$this->displayTitle( $page )

@@ -97,6 +97,18 @@ if ( ( $argv[1] ?? '' ) === 'stale' ) {
 	$hits = $pages['vectorsearch']['results'] ?? [];
 	expect( count( $hits ) === 1 && $hits[0]['title'] === 'VectorSearch queue fixture' &&
 		$hits[0]['revid'] > 0 && is_numeric( $hits[0]['distance'] ) && (float)$hits[0]['distance'] === 0.0, 'Page grouping did not publish a usable match.' );
+	$revisions = requestApi( $curl, [
+		'action' => 'query',
+		'prop' => 'revisions',
+		'pageids' => $hits[0]['pageid'],
+		'rvprop' => 'ids|timestamp',
+	] );
+	$latest = $revisions['query']['pages'][0]['revisions'][0] ?? [];
+	foreach ( array_merge( $hits, $chunks['vectorsearch']['results'] ) as $hit ) {
+		expect( isset( $latest['revid'], $latest['timestamp'] ) && $hit['revid'] === $latest['revid'] &&
+			( $hit['timestamp'] ?? null ) === $latest['timestamp'],
+			'Search did not return the ISO 8601 timestamp of the current revision.' );
+	}
 	$unavailable = requestApi( $curl, array_replace( $query, [ 'query' => 'fixture provider unavailable' ] ), true );
 	expect( ( $unavailable['error']['code'] ?? '' ) === 'vectorsearch-provider',
 		'Provider failure did not return the expected sanitized error.' );
