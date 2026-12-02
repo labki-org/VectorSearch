@@ -176,6 +176,16 @@ final class IndexStore {
 		}, IDatabase::ATOMIC_CANCELABLE );
 	}
 
+	public function hasChunks( int $pageId ): bool {
+		self::validateId( $pageId );
+		return $this->primaryDb->newSelectQueryBuilder()
+			->select( 'vsc_page' )
+			->from( self::CHUNK )
+			->where( [ 'vsc_page' => $pageId ] )
+			->caller( __METHOD__ )
+			->fetchField() !== false;
+	}
+
 	/**
 	 * Return a bounded set of exact matches for a single embedding configuration.
 	 * The caller must revalidate page identity and viewer permissions before exposing a row.

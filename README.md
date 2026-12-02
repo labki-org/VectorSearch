@@ -15,7 +15,11 @@ Run `php maintenance/run.php update` to create the extension tables. Loading the
 
 ## Background indexing
 
-The development adapter supports the OpenAI-compatible HTTPS embeddings endpoint with 768-dimensional float output. Set `$wgVectorSearchNamespaces` to a list of approved namespace IDs to enable indexing. The default is an empty list. Set `$wgVectorSearchEmbeddingEndpoint` to the operator-approved endpoint, `$wgVectorSearchEmbeddingModel` to the model name (default `text-embedding-3-small`), and `$wgVectorSearchEmbeddingApiKey` from a deployment secret. Only approve namespaces whose eligible source can be sent to the selected provider. Run the MediaWiki job worker to process changes. Existing pages can be indexed by saving an edit. The indexing worker excludes template content and never expands transclusions. Restart old workers when changing the provider so a single configuration owns publication.
+The development adapter supports the OpenAI-compatible HTTPS embeddings endpoint with 768-dimensional float output. Set `$wgVectorSearchNamespaces` to a list of approved namespace IDs to enable indexing. The default is an empty list. Set `$wgVectorSearchEmbeddingEndpoint` to the operator-approved endpoint, `$wgVectorSearchEmbeddingModel` to the model name (default `text-embedding-3-small`), and `$wgVectorSearchEmbeddingApiKey` from a deployment secret. Only approve namespaces whose eligible source can be sent to the selected provider. Run the MediaWiki job worker to process changes. The indexing worker excludes template content and never expands transclusions. Restart old workers when changing the provider so a single configuration owns publication.
+
+## Backfill and repair
+
+Run `php maintenance/run.php extensions/VectorSearch/maintenance/ReconcileIndex.php` to inspect the first page of index state. Add `--queue` to enqueue work for missing, stale, or excluded entries. The command prints counts and a `nextAfter` page ID. Pass it as `--after` to continue until the cursor is null. Use `--limit` (1–1,000) to bound each scan. The regular MediaWiki job worker handles embedding and cleanup.
 
 ## Search API
 

@@ -61,7 +61,7 @@ if [[ "$1" == supported ]]; then
     maintenance /vectorsearch/tests/PageSourceProbe.php
     maintenance /vectorsearch/tests/StoreProbe.php
     wiki sh -c 'cat >> LocalSettings.php' <<'PHP'
-$wgVectorSearchNamespaces = [ NS_MAIN ];
+$wgVectorSearchNamespaces = getenv( 'VECTORSEARCH_SKIP_FIXTURE_QUEUE' ) ? [] : [ NS_MAIN ];
 $wgJobRunRate = 0;
 $wgHooks['MediaWikiServices'][] = static function ( \MediaWiki\MediaWikiServices $services ): void {
     $services->redefineService( 'VectorSearch.EmbeddingProvider', static function () {
@@ -90,8 +90,15 @@ PHP
     cat /tmp/vectorsearch-http-server
     exit 1'
     wiki php /vectorsearch/tests/http-search.php
-    maintenance /vectorsearch/tests/IndexJobProbe.php stale
+    wiki env VECTORSEARCH_SKIP_FIXTURE_QUEUE=1 php maintenance/run.php /vectorsearch/tests/IndexJobProbe.php stale
     wiki php /vectorsearch/tests/http-search.php stale
+    dry_run="$(maintenance /vectorsearch/maintenance/ReconcileIndex.php --limit=1)"
+    printf '%s\n' "$dry_run" | grep -F '"scanned":1,"pending":1,"queued":0,"nextAfter":1'
+    backfill="$(maintenance /vectorsearch/maintenance/ReconcileIndex.php --queue)"
+    printf '%s\n' "$backfill" | grep -E '"pending":[1-9][0-9]*,"queued":[1-9]'
+    maintenance runJobs --type vectorSearchIndexPage --maxjobs 30
+    recovered="$(maintenance /vectorsearch/maintenance/ReconcileIndex.php)"
+    printf '%s\n' "$recovered" | grep -F '"pending":0,"queued":0,"nextAfter":null'
 else
     if result="$(maintenance update --quick 2>&1)"; then
         echo "The updater unexpectedly enabled VectorSearch on MariaDB 10.11." >&2
