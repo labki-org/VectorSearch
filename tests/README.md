@@ -1,6 +1,6 @@
 # Testing VectorSearch
 
-Run `bash tests/fast.sh` with Bash and PHP to check the spike source and manifest locally. Run [the storage spike](../spike/README.md) with Docker Compose to verify behavior against stock MediaWiki and MariaDB. CI runs both jobs on every pull request.
+Run `bash tests/fast.sh` with Bash and PHP to run unit tests and validate the PHP, shell, and JSON source locally. Run [the storage spike](../spike/README.md) with Docker Compose to verify behavior against stock MediaWiki and MariaDB. CI runs both jobs on every pull request.
 
 Add a regression test with each behavior change, using the smallest layer that observes the contract.
 
@@ -11,4 +11,4 @@ Add a regression test with each behavior change, using the smallest layer that o
 | End to end | Exercise a small set of authenticated Action API flows through an installed wiki. Cover permission and revision-visibility boundaries, stale results after changes, and recovery from a provider outage. |
 | Benchmarks | Measure exact and approximate recall, latency, filtered queries, and resource use with a documented dataset. Keep timing thresholds outside the correctness suite. |
 
-Syntax checks and the database spike are the current coverage. Add unit and API tests alongside the extension components they exercise. A Labki pilot should also smoke-test both existing-site configurations and the new private instance before a release is promoted.
+Current coverage includes database compatibility unit tests, the storage spike, and the real extension schema. Run `bash tests/schema.sh supported` for activation and upgrade on MariaDB 11.8 and `bash tests/schema.sh legacy` for disabled and rejected activation on 10.11. Add unit and API tests alongside the extension components they exercise. A Labki pilot should also smoke-test both existing-site configurations and the new private instance before a release is promoted.

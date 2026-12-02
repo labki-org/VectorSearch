@@ -32,3 +32,18 @@ jobs:
         run: docker compose -f spike/compose.yaml config --quiet
       - name: Run the disposable storage spike
         run: bash spike/run.sh
+
+  schema:
+    name: Extension schema on MariaDB (${{ matrix.database }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [supported, legacy]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check schema activation and updates
+        run: bash tests/schema.sh "${{ matrix.database }}"

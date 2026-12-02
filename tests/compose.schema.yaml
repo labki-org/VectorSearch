@@ -1,0 +1,6 @@
+services:
+  db:
+    image: ${VECTORSEARCH_TEST_DATABASE_IMAGE:?Set a pinned MariaDB test image}
+  wiki:
+    volumes:
+      - ..:/vectorsearch:ro
