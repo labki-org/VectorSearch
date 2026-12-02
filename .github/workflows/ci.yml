@@ -19,6 +19,8 @@ jobs:
           persist-credentials: false
       - name: Check source and manifest
         run: bash tests/fast.sh
+      - name: Check browser script
+        run: node --check resources/ext.vectorsearch.js
 
   integration:
     name: MediaWiki and MariaDB integration
