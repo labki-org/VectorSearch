@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+case "${1:-}" in
+    supported)
+        export VECTORSEARCH_TEST_DATABASE_IMAGE=mariadb:11.8.10@sha256:73c35e8483b56390cc98f8d6d9840244bd03c929aea7109490641b9389a18088
+        ;;
+    legacy)
+        export VECTORSEARCH_TEST_DATABASE_IMAGE=mariadb:10.11.20@sha256:aed943ea1f5904cc600bc1459fb25fe09b1a4cf76b6c1ef9a65af57a8b9f1738
+        ;;
+    *)
+        echo "Usage: bash tests/schema.sh supported|legacy" >&2
+        exit 2
+        ;;
+esac
+
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+project="vectorsearch-schema-$(date +%s)-$$"
+compose=(docker compose -p "$project" -f "$root/spike/compose.yaml" -f "$root/tests/compose.schema.yaml")
+cleanup() {
+    local status=$?
+    if ((status != 0)); then
+        "${compose[@]}" logs --no-color --tail 50 || true
+    fi
+    "${compose[@]}" down --volumes
+    return "$status"
+}
+trap cleanup EXIT
+
+"${compose[@]}" up --detach --wait --wait-timeout 120
+wiki() {
+    "${compose[@]}" exec -T wiki "$@"
+}
+maintenance() {
+    wiki php maintenance/run.php "$@"
+}
+probe() {
+    maintenance /vectorsearch/tests/SchemaProbe.php "$@"
+}
+
+maintenance install --dbserver=db --dbtype=mysql \
+    --dbname=vectorsearch_spike --dbuser=spike --dbpass=disposable-spike \
+    --dbprefix=schema_ --server=http://wiki --scriptpath='' \
+    --pass=disposable-admin 'VectorSearch Schema Tests' Admin
+wiki sh -c 'cat >> LocalSettings.php' <<'PHP'
+wfLoadExtension( 'VectorSearch', '/vectorsearch/extension.json' );
+PHP
+maintenance update --quick
+probe --absent
+wiki sh -c 'cat >> LocalSettings.php' <<'PHP'
+$wgVectorSearchEnabled = true;
+PHP
+
+if [[ "$1" == supported ]]; then
+    maintenance update --quick
+    probe --seed
+    maintenance update --quick
+    probe
+else
+    if result="$(maintenance update --quick 2>&1)"; then
+        echo "The updater unexpectedly enabled VectorSearch on MariaDB 10.11." >&2
+        exit 1
+    fi
+    printf '%s\n' "$result" | grep -F 'VectorSearch requires MariaDB 11.8.10 or later.'
+    probe --absent
+    wiki sh -c 'cat >> LocalSettings.php' <<'PHP'
+$wgVectorSearchEnabled = false;
+PHP
+    maintenance update --quick
+    probe --absent
+fi

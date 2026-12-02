@@ -1,0 +1,23 @@
+{
+  "name": "VectorSearch",
+  "version": "0.1.0-dev",
+  "url": "https://github.com/labki-org/VectorSearch",
+  "license-name": "GPL-2.0-or-later",
+  "type": "api",
+  "requires": {
+    "MediaWiki": ">= 1.46.0"
+  },
+  "AutoloadNamespaces": {
+    "MediaWiki\\Extension\\VectorSearch\\": "includes/"
+  },
+  "Hooks": {
+    "LoadExtensionSchemaUpdates": "MediaWiki\\Extension\\VectorSearch\\SchemaHooks::onLoadExtensionSchemaUpdates"
+  },
+  "config": {
+    "VectorSearchEnabled": {
+      "value": false,
+      "description": "Enable the VectorSearch schema on a supported MariaDB server."
+    }
+  },
+  "manifest_version": 2
+}
