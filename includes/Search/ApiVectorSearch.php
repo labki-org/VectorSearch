@@ -50,7 +50,8 @@ final class ApiVectorSearch extends ApiBase {
 		}
 		$titles = $services->getTitleFactory();
 		try {
-			$results = $services->getService( 'VectorSearch.SearchEngine' )->search(
+			$engine = $services->getService( 'VectorSearch.SearchEngine' );
+			$results = $engine->search(
 				$vector,
 				$namespaces,
 				$params['limit'],
@@ -58,12 +59,13 @@ final class ApiVectorSearch extends ApiBase {
 				static fn ( PageSourceIdentity $page ): bool =>
 					$authority->authorizeRead( 'read', $titles->makeTitle( $page->namespace, $page->dbKey ) )
 			);
+			$indexLag = $engine->getIndexLag( $allowed );
 		} catch ( DBError | InvalidArgumentException ) {
 			$this->dieWithError( 'apierror-vectorsearch-storage', 'vectorsearch-storage' );
 		}
 		$result = $this->getResult();
 		$result->setIndexedTagName( $results, 'hit' );
-		$result->addValue( null, $this->getModuleName(), [ 'results' => $results ] );
+		$result->addValue( null, $this->getModuleName(), [ 'results' => $results, 'indexLag' => $indexLag ] );
 	}
 
 	public function isReadMode(): bool {

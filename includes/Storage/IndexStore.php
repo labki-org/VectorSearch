@@ -6,6 +6,8 @@ namespace MediaWiki\Extension\VectorSearch\Storage;
 
 use InvalidArgumentException;
 use MediaWiki\Extension\VectorSearch\Embedding\EmbeddingVector;
+use MediaWiki\Revision\RevisionRecord;
+use MediaWiki\Revision\SlotRecord;
 use Wikimedia\Rdbms\IDatabase;
 use Wikimedia\Rdbms\RawSQLValue;
 
@@ -13,6 +15,7 @@ final class IndexStore {
 	private const PAGE = 'vectorsearch_page';
 	private const CHUNK = 'vectorsearch_chunk';
 	private const MAX_PAGE_OR_REVISION_ID = 0xFFFFFFFF;
+	private const LAG_SCAN_LIMIT = 1000;
 
 	public function __construct( private readonly IDatabase $primaryDb ) {
 	}
@@ -81,6 +84,65 @@ final class IndexStore {
 	public function getState( int $pageId ): ?PageIndexState {
 		self::validateId( $pageId );
 		return $this->readState( $pageId, false );
+	}
+
+	/**
+	 * Count unpublished or stale revisions in a bounded sample of the configured corpus.
+	 * @param list<int> $namespaces
+	 * @return array{pending:int,isLowerBound:bool}
+	 */
+	public function getIndexLag( array $namespaces, string $embeddingKey ): array {
+		$pageIds = $this->primaryDb->newSelectQueryBuilder()
+			->select( 'page_id' )
+			->from( 'page' )
+			->where( [ 'page_namespace' => $namespaces, 'page_is_redirect' => 0 ] )
+			->orderBy( 'page_id' )
+			->limit( self::LAG_SCAN_LIMIT + 1 )
+			->caller( __METHOD__ )
+			->fetchFieldValues();
+		if ( !$pageIds ) {
+			return [ 'pending' => 0, 'isLowerBound' => false ];
+		}
+		$isLowerBound = count( $pageIds ) > self::LAG_SCAN_LIMIT;
+		if ( $isLowerBound ) {
+			array_pop( $pageIds );
+		}
+
+		// Use the current page and revision metadata rather than the job's last recorded target.
+		$rows = $this->primaryDb->newSelectQueryBuilder()
+			->select( [
+				'page_latest', 'page_namespace', 'page_title', 'vsp_desired_rev', 'vsp_indexed_rev',
+				'vsp_namespace', 'vsp_dbkey', 'vsp_embedding_key',
+			] )
+			->from( 'page' )
+			->join( 'revision', null, [ 'rev_id = page_latest', 'rev_page = page_id' ] )
+			->join( 'slots', null, 'slot_revision_id = rev_id' )
+			->join( 'slot_roles', null, 'role_id = slot_role_id' )
+			->join( 'content', null, 'content_id = slot_content_id' )
+			->join( 'content_models', null, 'model_id = content_model' )
+			->leftJoin( self::PAGE, null, 'vsp_page = page_id' )
+			->where( [
+				'page_id' => $pageIds,
+				'page_namespace' => $namespaces,
+				'page_is_redirect' => 0,
+				'role_name' => SlotRecord::MAIN,
+				'model_name' => CONTENT_MODEL_WIKITEXT,
+				'(rev_deleted & ' . RevisionRecord::DELETED_TEXT . ') = 0',
+			] )
+			->caller( __METHOD__ )
+			->fetchResultSet();
+		$key = self::binaryHash( $embeddingKey );
+		$pending = 0;
+		foreach ( $rows as $row ) {
+			if ( $row->vsp_indexed_rev === null || (int)$row->vsp_indexed_rev !== (int)$row->page_latest ||
+				(int)$row->vsp_desired_rev !== (int)$row->page_latest ||
+				(int)$row->vsp_namespace !== (int)$row->page_namespace || $row->vsp_dbkey !== $row->page_title ||
+				$row->vsp_embedding_key !== $key
+			) {
+				$pending++;
+			}
+		}
+		return [ 'pending' => $pending, 'isLowerBound' => $isLowerBound ];
 	}
 
 	/**

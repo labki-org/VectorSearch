@@ -11,7 +11,7 @@ require_once '/var/www/html/maintenance/Maintenance.php';
 final class VectorSearchIndexJobProbe extends Maintenance {
 	public function __construct() {
 		parent::__construct();
-		$this->addArg( 'step', 'create, edit, stale, initial, or updated' );
+		$this->addArg( 'step', 'create, edit, stale, untracked, initial, or updated' );
 	}
 
 	public function execute(): void {
@@ -21,15 +21,18 @@ final class VectorSearchIndexJobProbe extends Maintenance {
 		}
 		$step = $this->getArg( 0 );
 		$services = MediaWikiServices::getInstance();
-		$title = $services->getTitleFactory()->makeTitle( NS_MAIN, 'VectorSearch queue fixture' );
+		$title = $services->getTitleFactory()->makeTitle(
+			NS_MAIN, $step === 'untracked' ? 'VectorSearch untracked fixture' : 'VectorSearch queue fixture'
+		);
 		$page = $services->getWikiPageFactory()->newFromTitle( $title );
-		if ( in_array( $step, [ 'create', 'edit', 'stale' ], true ) ) {
+		if ( in_array( $step, [ 'create', 'edit', 'stale', 'untracked' ], true ) ) {
 			$admin = $services->getUserFactory()->newFromName( 'Admin' );
 			$updater = $page->newPageUpdater( $admin );
 			$text = match ( $step ) {
 				'create' => 'Starting text.',
 				'edit' => 'Revised text.',
 				'stale' => 'A change waiting for indexing.',
+				'untracked' => 'A page without any index state.',
 			};
 			$updater->setContent( SlotRecord::MAIN, new WikitextContent( "$text\n== Protocol ==\nStable method." ) );
 			$revision = $updater->saveRevision( CommentStoreComment::newUnsavedComment( 'Synthetic index fixture' ) );

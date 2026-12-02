@@ -27,6 +27,8 @@ Open `Special:VectorSearch` for the wiki search form, or send the Action API req
 
 Send an authenticated POST to `api.php` with `action=vectorsearch`, `query`, and `format=json`. Optional parameters are `namespace`, `limit` (1–50, default 10), and `mode` (`page` or `chunk`). Results contain the current page and revision IDs, title, section, excerpt, and cosine distance. Lower distances indicate closer matches. Page mode returns the best visible chunk for each page. Results can be shorter than requested when candidate pages are stale or unreadable.
 
+The response also includes `indexLag.pending` and `indexLag.isLowerBound`. This is a wiki-wide aggregate across all configured namespaces, regardless of the request's namespace filter, and contains no page details. It inspects up to 1,000 candidate pages. When `isLowerBound` is true, additional pages may be pending, even if the reported count is zero.
+
 The caller needs the wiki `read` and `vectorsearch` rights. The extension grants `vectorsearch` to sysops by default. A bot password needs the `vectorsearch` grant in addition to its account having the right. Use separate accounts and bot credentials when revision authorship and independent revocation matter. Configure a MediaWiki rate limit before granting it to other users, for example `$wgRateLimits['vectorsearch']['user'] = [ 30, 60 ];`. Queries are sent to the configured embedding provider. Disable debug SQL and HTTP request logging when using private content.
 
 See [testing](tests/README.md) for local checks, the MediaWiki/MariaDB integration suite, and the disposable storage spike.

@@ -70,6 +70,17 @@ if ( $scenario === 'bot-grants' ) {
 	echo "VectorSearch bot grant fixture passed.\n";
 	exit;
 }
+if ( in_array( $scenario, [ 'lag-current', 'lag-pending' ], true ) ) {
+	login( $curl, 'Admin', 'disposable-admin' );
+	$response = requestApi( $curl, $query, true );
+	$expected = $scenario === 'lag-current' ? 0 : 2;
+	expect( ( $response['vectorsearch']['indexLag'] ?? null ) === [
+		'pending' => $expected,
+		'isLowerBound' => false,
+	], 'Index lag did not count the stale revision and the page without index state.' );
+	echo "VectorSearch index lag fixture passed ($scenario).\n";
+	exit;
+}
 expect( isset( requestApi( $curl, $query, true )['error'] ), 'Anonymous search unexpectedly succeeded.' );
 expect( !hasSearchForm( $curl ), 'Anonymous visitor received the search form.' );
 login( $curl, 'Reader', 'disposable-reader' );

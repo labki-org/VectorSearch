@@ -14,6 +14,11 @@ final class SearchEngine {
 	) {
 	}
 
+	/** @param list<int> $namespaces */
+	public function getIndexLag( array $namespaces ): array {
+		return $this->store->getIndexLag( $namespaces, $this->embeddingKey );
+	}
+
 	/**
 	 * @param list<float> $vector
 	 * @param list<int> $namespaces
