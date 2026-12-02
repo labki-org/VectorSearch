@@ -19,7 +19,7 @@ The development adapter supports the OpenAI-compatible HTTPS embeddings endpoint
 
 ## Backfill and repair
 
-Run `php maintenance/run.php extensions/VectorSearch/maintenance/ReconcileIndex.php` to inspect the first page of index state. Add `--queue` to enqueue work for missing, stale, or excluded entries. The command prints counts and a `nextAfter` page ID. Pass it as `--after` to continue until the cursor is null. Use `--limit` (1–1,000) to bound each scan. The regular MediaWiki job worker handles embedding and cleanup.
+Run `php maintenance/run.php "$PWD/extensions/VectorSearch/maintenance/ReconcileIndex.php"` to inspect the first page of index state. Add `--queue` to enqueue work for missing, stale, or excluded entries. The command prints counts and a `nextAfter` page ID. Pass it as `--after` to continue until the cursor is null. Use `--limit` (1–1,000) to bound each scan. The regular MediaWiki job worker handles embedding and cleanup.
 
 ## Search
 

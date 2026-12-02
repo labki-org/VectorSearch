@@ -27,6 +27,7 @@ return [
 		return new Indexer(
 			$services->getService( 'VectorSearch.PageSource' ),
 			$services->getService( 'VectorSearch.IndexStore' ),
+			$services->getDBLoadBalancerFactory(),
 			new ChunkPlanner( new WikitextChunker() ),
 			ChunkPlanner::embeddingKey(
 				$config->get( 'VectorSearchEmbeddingEndpoint' ),

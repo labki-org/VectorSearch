@@ -79,7 +79,18 @@ PHP
     maintenance createAndPromote Reader disposable-reader
     wiki sh -c 'cat >> LocalSettings.php' <<'PHP'
 $wgGroupPermissions['*']['read'] = false;
+$wgGroupPermissions['vectorsearchtest']['vectorsearch'] = true;
+$wgHooks['userCan'][] = static function ( $title, $user, $action, &$result ) {
+    if ( $action === 'read' && $title->getDBkey() === 'VectorSearch_queue_fixture' &&
+        $user->getName() === 'ScopedReader'
+    ) {
+        $result = false;
+        return false;
+    }
+    return true;
+};
 PHP
+    maintenance createAndPromote --custom-groups=vectorsearchtest ScopedReader disposable-scoped
     wiki sh -c 'apache2-foreground >/tmp/vectorsearch-http-server 2>&1 &'
     wiki sh -c 'for attempt in $(seq 1 15); do
         if curl --silent --fail http://127.0.0.1/api.php >/dev/null; then
