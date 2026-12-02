@@ -22,6 +22,14 @@ function expect( bool $condition, string $message ): void {
 	}
 }
 
+function hasSearchForm( CurlHandle $curl ): bool {
+	curl_setopt( $curl, CURLOPT_URL, 'http://127.0.0.1/index.php?title=Special:VectorSearch' );
+	curl_setopt( $curl, CURLOPT_HTTPGET, true );
+	$body = curl_exec( $curl );
+	return $body !== false && str_contains( $body, 'id="vectorsearch-form"' ) &&
+		str_contains( $body, 'ext.vectorsearch' );
+}
+
 function login( CurlHandle $curl, string $user, string $password ): void {
 	$token = requestApi( $curl, [ 'action' => 'query', 'meta' => 'tokens', 'type' => 'login' ] );
 	$result = requestApi( $curl, [
@@ -41,10 +49,13 @@ curl_setopt_array( $curl, [
 ] );
 $query = [ 'action' => 'vectorsearch', 'query' => 'method', 'namespace' => '0' ];
 expect( isset( requestApi( $curl, $query, true )['error'] ), 'Anonymous search unexpectedly succeeded.' );
+expect( !hasSearchForm( $curl ), 'Anonymous visitor received the search form.' );
 login( $curl, 'Reader', 'disposable-reader' );
 expect( isset( requestApi( $curl, $query, true )['error'] ), 'A reader without the search right received results.' );
+expect( !hasSearchForm( $curl ), 'A reader without the search right received the form.' );
 curl_setopt( $curl, CURLOPT_COOKIELIST, 'ALL' );
 login( $curl, 'Admin', 'disposable-admin' );
+expect( hasSearchForm( $curl ), 'An authorized user could not use the search form.' );
 expect( isset( requestApi( $curl, $query )['error'] ), 'Search accepted a GET request.' );
 expect( isset( requestApi( $curl, array_replace( $query, [ 'namespace' => '1' ] ), true )['error'] ),
 	'Search accepted a namespace that is not approved.' );

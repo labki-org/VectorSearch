@@ -1,5 +1,7 @@
 {
-  "@metadata": { "authors": [] },
+  "@metadata": {
+    "authors": []
+  },
   "action-vectorsearch": "search using vector similarity",
   "right-vectorsearch": "Search using vector similarity",
   "apihelp-vectorsearch-summary": "Search current indexed wiki pages by semantic similarity.",
@@ -11,5 +13,12 @@
   "apierror-vectorsearch-namespace": "A requested namespace is outside the vector search scope.",
   "apierror-vectorsearch-query": "Enter a nonempty, valid UTF-8 query no larger than 1,024 bytes.",
   "apierror-vectorsearch-provider": "The embedding provider is unavailable or returned invalid data.",
-  "apierror-vectorsearch-storage": "The vector index is unavailable."
+  "apierror-vectorsearch-storage": "The vector index is unavailable.",
+  "vectorsearch": "Vector search",
+  "vectorsearch-query-label": "Search the wiki by meaning",
+  "vectorsearch-submit": "Search",
+  "vectorsearch-loading": "Searching…",
+  "vectorsearch-empty": "No results.",
+  "vectorsearch-failed": "Vector search is unavailable. Try again or use keyword search.",
+  "vectorsearch-noscript": "Enable JavaScript to use this form, or search through the Action API."
 }

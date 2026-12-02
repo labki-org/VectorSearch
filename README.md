@@ -21,7 +21,9 @@ The development adapter supports the OpenAI-compatible HTTPS embeddings endpoint
 
 Run `php maintenance/run.php extensions/VectorSearch/maintenance/ReconcileIndex.php` to inspect the first page of index state. Add `--queue` to enqueue work for missing, stale, or excluded entries. The command prints counts and a `nextAfter` page ID. Pass it as `--after` to continue until the cursor is null. Use `--limit` (1–1,000) to bound each scan. The regular MediaWiki job worker handles embedding and cleanup.
 
-## Search API
+## Search
+
+Open `Special:VectorSearch` for the wiki search form, or send the Action API request below.
 
 Send an authenticated POST to `api.php` with `action=vectorsearch`, `query`, and `format=json`. Optional parameters are `namespace`, `limit` (1–50, default 10), and `mode` (`page` or `chunk`). Results contain the current page and revision IDs, title, section, excerpt, and cosine distance. Lower distances indicate closer matches. Page mode returns the best visible chunk for each page. Results can be shorter than requested when candidate pages are stale or unreadable.
 

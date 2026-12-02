@@ -66,5 +66,24 @@
     "VectorSearch": [
       "i18n"
     ]
+  },
+  "SpecialPages": {
+    "VectorSearch": "MediaWiki\\Extension\\VectorSearch\\Search\\SpecialVectorSearch"
+  },
+  "ResourceModules": {
+    "ext.vectorsearch": {
+      "scripts": [
+        "resources/ext.vectorsearch.js"
+      ],
+      "dependencies": [
+        "mediawiki.api",
+        "mediawiki.util"
+      ],
+      "messages": [
+        "vectorsearch-loading",
+        "vectorsearch-empty",
+        "vectorsearch-failed"
+      ]
+    }
   }
 }
