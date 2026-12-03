@@ -30,14 +30,36 @@ final class WikitextChunker {
 		}
 
 		$prose = $this->extractor->extract( $source );
+		$markRecords = $this->extractor->marksRecords();
 		$chunks = [];
 		$headings = [];
 		$lines = [];
+		// Subobject entries, each with its section path, chunked after all prose so a page
+		// with many entries cannot use up the chunk limit before its prose.
+		$records = [];
+		$record = null;
 
 		foreach ( preg_split( '/\R/u', $prose ) as $line ) {
+			if ( $markRecords && str_starts_with( $line, WikitextExtractor::RECORD_OPEN ) ) {
+				$label = trim( substr( $line, strlen( WikitextExtractor::RECORD_OPEN ) ) );
+				$record = [ 'section' => array_merge( array_values( $headings ), [ $label ] ), 'lines' => [] ];
+				continue;
+			}
+			if ( $markRecords && $record !== null && str_starts_with( $line, WikitextExtractor::RECORD_CLOSE ) ) {
+				$records[] = $record;
+				$record = null;
+				continue;
+			}
 			$line = trim( preg_replace( '/[\p{Z}\t]+/u', ' ', $line ) );
+			if ( $record !== null ) {
+				$record['lines'][] = $line;
+				continue;
+			}
 			if ( !preg_match( '/^(={1,6})(?!=)\s*(.+?)\s*\1$/u', $line, $heading ) ) {
-				$lines[] = preg_replace( '/^[*#:;]+\s*/u', '', $line );
+				// Records leave empty lines behind; keep one so paragraphs stay apart.
+				if ( !( $markRecords && $line === '' && $lines !== [] && end( $lines ) === '' ) ) {
+					$lines[] = preg_replace( '/^[*#:;]+\s*/u', '', $line );
+				}
 				continue;
 			}
 
@@ -61,6 +83,9 @@ final class WikitextChunker {
 		}
 
 		$this->appendSection( $chunks, $headings, $lines, $maxChunkBytes, $maxChunks );
+		foreach ( $records as $entry ) {
+			$this->appendSection( $chunks, $entry['section'], $entry['lines'], $maxChunkBytes, $maxChunks );
+		}
 		return $chunks;
 	}
 

@@ -119,16 +119,70 @@ $mixedStructured = <<<'WIKI'
 {{Record/subobject|summary=Related detail}}
 {{#switch: x|x=UNSAFE-PARSER}}
 {| class="wikitable"
-| {{Hidden|arg=UNSAFE-TABLE}} [[Has note::UNSAFE-TABLE-LINK]]
+| {{Hidden|arg=UNSAFE-TABLE}} [[Has note::Table note]]
 |}
 [[File:Sample|caption]]
 WIKI;
-checkSame( 'Structured values exclude parser functions, nested constructs, positional arguments and tables', [
-	[
-		'section' => [],
-		'text' => "summary: a link label with a=b\nafter: Has outcome: Reviewed\n\n\nsummary: Related detail",
-	],
+checkSame( 'Structured values exclude parser functions, nested constructs and positional arguments', [
+	[ 'section' => [], 'text' => "summary: a link label with a=b\nafter: Has outcome: Reviewed" ],
+	[ 'section' => [ 'Record' ], 'text' => 'summary: Related detail' ],
+	[ 'section' => [ 'Table row' ], 'text' => 'Has note: Table note' ],
 ], $structured->chunk( $mixedStructured ) );
+
+$records = <<<'WIKI'
+Intro prose.
+== Kinds ==
+{| class="wikitable"
+|+ Page kinds
+! Kind !! Use
+|-
+| style="width:5em" | Task || Work to do {{Badge|UNSAFE-CELL-TEMPLATE}}
+|- style="display:none"
+| Hidden || UNSAFE-HIDDEN-ROW
+|-
+| Log
+| A dated record
+<span style="display:none">UNSAFE-HIDDEN-SPAN</span>
+|-
+| style="display:none" | UNSAFE-HIDDEN-CELL || Visible cell
+|-
+|
+{|
+| Nested || UNSAFE-NESTED-TABLE
+|}
+|}
+See [[:Category:Logs|the log category]], [[Help:Editing]], [[Category:UNSAFE-CATEGORY]][[fr:UNSAFE-LANGUAGE]][[File:UNSAFE.png]].
+=== Entries ===
+{{Finding/subobject|severity=High|summary=Broken [[Link]]}}
+Tail prose.
+
+
+More prose.
+{|
+| UNSAFE-UNCLOSED-TABLE
+WIKI;
+checkSame( 'Opt-in chunks table rows and subobject entries as records after the prose, and still drops namespaced links', [
+	[ 'section' => [], 'text' => 'Intro prose.' ],
+	[ 'section' => [ 'Kinds' ], 'text' => 'See , , .' ],
+	[ 'section' => [ 'Kinds', 'Entries' ], 'text' => "Tail prose.\n\nMore prose." ],
+	[ 'section' => [ 'Kinds', 'Table row' ], 'text' => 'Page kinds; Kind: Task; Use: Work to do' ],
+	[ 'section' => [ 'Kinds', 'Table row' ], 'text' => 'Page kinds; Kind: Log; Use: A dated record' ],
+	[ 'section' => [ 'Kinds', 'Table row' ], 'text' => 'Page kinds; Use: Visible cell' ],
+	[ 'section' => [ 'Kinds', 'Entries', 'Finding' ], 'text' => "severity: High\nsummary: Broken Link" ],
+], $structured->chunk( $records ) );
+checkSame( 'Default extraction still drops tables and records', [
+	[ 'section' => [], 'text' => 'Intro prose.' ],
+	[ 'section' => [ 'Kinds' ], 'text' => 'See , , .' ],
+	[ 'section' => [ 'Kinds', 'Entries' ], 'text' => "Tail prose.\n\n\nMore prose." ],
+], $chunker->chunk( $records ) );
+checkSame( 'Records stay behind the prose when the chunk limit is reached', [
+	[ 'section' => [], 'text' => 'Intro prose.' ],
+	[ 'section' => [ 'Kinds' ], 'text' => 'See , , .' ],
+], $structured->chunk( $records, WikitextChunker::DEFAULT_CHUNK_BYTES, 2 ) );
+checkSame( 'Record markers in the source are not trusted', [
+	[ 'section' => [], 'text' => "Forged UNSAFE-LABEL\ntext." ],
+], $structured->chunk( 'Forged ' . WikitextExtractor::RECORD_OPEN . "UNSAFE-LABEL\ntext." . WikitextExtractor::RECORD_CLOSE ) );
+
 checkSame( 'Opt-in still fails closed for an unclosed template and link', [
 	[ 'section' => [], 'text' => 'Visible.' ],
 ], $structured->chunk( 'Visible. {{Record|field=UNSAFE-OPEN [[Has note::UNSAFE-LINK' ) );
