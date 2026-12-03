@@ -42,40 +42,44 @@
 		return node;
 	}
 
-	// Page structure.
-	const form = element( 'form', 'vs-map-search' );
-	const input = element( 'input' );
+	// Page structure. Controls carry Bootstrap's class names, so skins built on Bootstrap
+	// (such as Tweeki) draw them like the rest of the wiki; map.css styles them elsewhere.
+	const toolbar = element( 'div', 'vs-map-toolbar' );
+	const form = element( 'form', 'vs-map-search input-group' );
+	form.setAttribute( 'role', 'search' );
+	const input = element( 'input', 'form-control' );
 	input.type = 'search';
 	input.maxLength = 1024;
 	input.setAttribute( 'aria-label', mw.msg( 'vectorsearch-map-search-label' ) );
 	input.placeholder = mw.msg( 'vectorsearch-map-search-label' );
-	const submit = element( 'button', '', mw.msg( 'vectorsearch-map-search' ) );
+	const submit = element( 'button', 'btn btn-primary', mw.msg( 'vectorsearch-map-search' ) );
 	submit.type = 'submit';
 	submit.disabled = true;
-	const clear = button( '', mw.msg( 'vectorsearch-map-clear' ), () => setSelection( null, true ) );
-	clear.disabled = true;
-	form.append( input, submit, clear );
-	const pickerLabel = element( 'label', 'vs-map-picker', mw.msg( 'vectorsearch-map-pick-page' ) );
-	const picker = element( 'select' );
+	form.append( input, submit );
+	const picker = element( 'select', 'form-select vs-map-picker' );
+	picker.setAttribute( 'aria-label', mw.msg( 'vectorsearch-map-pick-page' ) );
 	picker.append( element( 'option', '', mw.msg( 'vectorsearch-map-pick-placeholder' ) ) );
 	picker.options[ 0 ].value = '';
-	pickerLabel.append( picker );
-	pickerLabel.hidden = true;
+	picker.hidden = true;
+	const clear = button( 'btn btn-outline-secondary vs-map-clear', mw.msg( 'vectorsearch-map-clear' ),
+		() => setSelection( null, true ) );
+	clear.disabled = true;
 	const back = element( 'a', 'vs-map-back', mw.msg( 'vectorsearch-map-back' ) );
 	back.href = mw.util.getUrl( 'Special:VectorSearch' );
-
-	const status = element( 'p', 'vs-map-status' );
+	// Status sits in the toolbar row so the map does not move while a search runs.
+	const status = element( 'span', 'vs-map-status' );
 	status.setAttribute( 'role', 'status' );
+	toolbar.append( form, picker, clear, status, back );
 	const stage = element( 'div', 'vs-map-stage' );
 	const canvas = element( 'canvas' );
 	canvas.setAttribute( 'aria-hidden', 'true' );
 	const tooltip = element( 'div', 'vs-map-tooltip' );
 	tooltip.hidden = true;
-	const controls = element( 'div', 'vs-map-controls' );
+	const controls = element( 'div', 'vs-map-controls btn-group-vertical' );
 	controls.append(
-		button( '', '+', () => zoomBy( 1.4 ) ),
-		button( '', '−', () => zoomBy( 1 / 1.4 ) ),
-		button( '', '⤢', () => {
+		button( 'btn btn-light', '+', () => zoomBy( 1.4 ) ),
+		button( 'btn btn-light', '−', () => zoomBy( 1 / 1.4 ) ),
+		button( 'btn btn-light', '⤢', () => {
 			userMoved = false;
 			fitTo = null;
 			fit();
@@ -85,11 +89,14 @@
 		controls.children[ i ].title = mw.msg( 'vectorsearch-map-' + key );
 		controls.children[ i ].setAttribute( 'aria-label', mw.msg( 'vectorsearch-map-' + key ) );
 	} );
-	stage.append( canvas, tooltip, controls );
+	// Shown in the middle of the map while it loads, or when it cannot be drawn.
+	const note = element( 'p', 'vs-map-note', mw.msg( 'vectorsearch-map-loading' ) );
+	note.setAttribute( 'role', 'status' );
+	stage.append( canvas, note, tooltip, controls );
+	// The side panel: what is selected, then the categories, which double as the legend.
 	const panel = element( 'aside', 'vs-map-panel' );
-	panel.setAttribute( 'aria-live', 'polite' );
-	const body = element( 'div', 'vs-map-body' );
-	body.append( stage, panel );
+	const details = element( 'div', 'vs-map-details' );
+	details.setAttribute( 'aria-live', 'polite' );
 	const legend = element( 'ul', 'vs-map-legend' );
 	legend.setAttribute( 'aria-label', mw.msg( 'vectorsearch-map-legend' ) );
 	const key = element( 'ul', 'vs-map-key' );
@@ -101,9 +108,15 @@
 	] ) {
 		key.append( element( 'li', className, mw.msg( message ) ) );
 	}
+	const categories = element( 'section', 'vs-map-categories' );
+	categories.hidden = true;
+	categories.append( element( 'h2', '', mw.msg( 'vectorsearch-map-categories' ) ), legend );
+	panel.append( details, categories, key );
+	const body = element( 'div', 'vs-map-body' );
+	body.append( stage, panel );
 	root.append(
 		element( 'p', 'vs-map-intro', mw.msg( 'vectorsearch-map-intro' ) ),
-		form, pickerLabel, status, body, legend, key, back
+		toolbar, body
 	);
 
 	// State.
@@ -247,19 +260,26 @@
 		for ( const category of entries ) {
 			const sample = nodes.find( ( node ) => node.category === category );
 			const item = element( 'li' );
-			const label = ( category ?? mw.msg( 'vectorsearch-map-uncategorized' ) ) +
-				' (' + used.get( category ) + ')';
 			const entry = button( '', '', () => {
+				if ( selection?.kind === 'category' && selection.category === category ) {
+					setSelection( null, true );
+					return;
+				}
 				const ranks = new Map();
 				nodes.forEach( ( node, i ) => node.category === category && ranks.set( i, null ) );
 				setSelection( { kind: 'category', focus: -1, ranks, category } );
 			} );
-			entry.append( swatch( sample ), label );
+			entry.append(
+				swatch( sample ),
+				element( 'span', 'vs-map-legend-name', category ?? mw.msg( 'vectorsearch-map-uncategorized' ) ),
+				element( 'span', 'vs-map-legend-count', String( used.get( category ) ) )
+			);
 			entry.setAttribute( 'aria-pressed', 'false' );
 			entry.dataset.category = category ?? '';
 			item.append( entry );
 			legend.append( item );
 		}
+		categories.hidden = !entries.length;
 	}
 
 	// Geometry.
@@ -507,15 +527,17 @@
 		const node = nodes[ index ];
 		const item = element( 'li' );
 		item.append( button( 'vs-map-item', node.title, () => selectPage( index, true ) ) );
+		const facts = [];
 		if ( distance !== null && distance !== undefined ) {
-			item.append( element( 'span', 'vs-map-meta',
-				' · ' + mw.msg( 'vectorsearch-map-distance', Number( distance ).toFixed( 3 ) ) ) );
+			facts.push( mw.msg( 'vectorsearch-map-distance', Number( distance ).toFixed( 3 ) ) );
 		}
 		if ( from >= 0 && linksOut !== null ) {
 			const out = linksOut[ from ].has( index ), inbound = linksOut[ index ].has( from );
 			const state = out && inbound ? 'both' : out ? 'out' : inbound ? 'in' : 'none';
-			item.append( element( 'span', 'vs-map-meta vs-map-link-' + state,
-				' · ' + mw.msg( 'vectorsearch-map-link-' + state ) ) );
+			facts.push( mw.msg( 'vectorsearch-map-link-' + state ) );
+		}
+		if ( facts.length ) {
+			item.append( element( 'span', 'vs-map-meta vs-map-facts', facts.join( ' · ' ) ) );
 		}
 		return item;
 	}
@@ -531,6 +553,7 @@
 		request++;
 		status.textContent = nodes.length ? '' : mw.msg( 'vectorsearch-empty' );
 		selection = next;
+		clear.disabled = next === null;
 		picker.value = next?.focus >= 0 ? String( nodes[ next.focus ].pageid ) : '';
 		if ( next === null ) {
 			fitTo = null;
@@ -556,7 +579,8 @@
 	}
 
 	function renderPanel() {
-		panel.replaceChildren();
+		details.replaceChildren();
+		const panel = details;
 		if ( !selection ) {
 			panel.append( element( 'p', 'vs-map-meta', mw.msg( 'vectorsearch-map-pages', nodes.length ) ) );
 			return;
@@ -606,7 +630,7 @@
 					item = pageItem( index, hit.distance, selection.focus );
 				}
 				if ( hit.section ) {
-					item.append( element( 'p', 'vs-map-meta', hit.section ) );
+					item.append( element( 'span', 'vs-map-meta vs-map-facts', hit.section ) );
 				}
 				list.append( item );
 			}
@@ -791,7 +815,7 @@
 		draw();
 	};
 	window.matchMedia( '(prefers-color-scheme: dark)' ).addEventListener( 'change', recolor );
-	new MutationObserver( recolor ).observe( document.documentElement, { attributeFilter: [ 'class' ] } );
+	new MutationObserver( recolor ).observe( document.documentElement, { attributeFilter: [ 'class', 'data-bs-theme' ] } );
 
 	// Wiki links between map pages, loaded after the map is drawn. A failure leaves the map
 	// without link styles.
@@ -842,7 +866,6 @@
 
 	async function start() {
 		readColors();
-		status.textContent = mw.msg( 'vectorsearch-loading' );
 		let response;
 		try {
 			response = await api.get( { action: 'vectorsearchmap', formatversion: 2 } );
@@ -851,9 +874,10 @@
 				'vectorsearch-map-size': 'vectorsearch-map-size',
 				'vectorsearch-map-changing': 'apierror-vectorsearch-map-changing'
 			};
-			status.textContent = mw.msg( messages[ error ] ?? 'vectorsearch-failed' );
+			note.textContent = mw.msg( messages[ error ] ?? 'vectorsearch-failed' );
 			return;
 		}
+		note.hidden = true;
 		nodes = response.vectorsearchmap.pages.map( ( page ) => Object.assign( { closeness: 0, slot: -1, category: null }, page ) );
 		byPageId = new Map( nodes.map( ( node, i ) => [ node.pageid, i ] ) );
 		// Edges join each page to its closest pages, once per pair. Closer pairs pull harder.
@@ -889,9 +913,8 @@
 			option.value = String( node.pageid );
 			picker.append( option );
 		}
-		pickerLabel.hidden = !nodes.length;
+		picker.hidden = !nodes.length;
 		submit.disabled = false;
-		clear.disabled = false;
 		applyUrl();
 		requestAnimationFrame( animate );
 		loadLinks().catch( () => {} );
