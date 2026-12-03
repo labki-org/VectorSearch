@@ -47,6 +47,14 @@
     "VectorSearchIndexStructuredValues": {
       "value": false,
       "description": "Include literal named template values and semantic property links in indexed source."
+    },
+    "VectorSearchMapMaxPages": {
+      "value": 500,
+      "description": "Largest number of indexed pages the semantic map draws. Building the map compares every pair of pages: about 2 s and 75 MB at 500 pages, 9 s and 165 MB at 1,000. Raise PHP's memory limit with it."
+    },
+    "VectorSearchMapCategories": {
+      "value": [],
+      "description": "Categories, in order, that get the semantic map's markers first. Other categories follow by page count. Forty markers are available: five colours, then four shapes, then a hollow fill."
     }
   },
   "manifest_version": 2,
@@ -64,7 +72,8 @@
     }
   },
   "APIModules": {
-    "vectorsearch": "MediaWiki\\Extension\\VectorSearch\\Search\\ApiVectorSearch"
+    "vectorsearch": "MediaWiki\\Extension\\VectorSearch\\Search\\ApiVectorSearch",
+    "vectorsearchmap": "MediaWiki\\Extension\\VectorSearch\\Search\\ApiVectorSearchMap"
   },
   "AvailableRights": [
     "vectorsearch"
@@ -99,35 +108,62 @@
         "vectorsearch-loading",
         "vectorsearch-empty",
         "vectorsearch-failed",
-        "vectorsearch-explore-link"
+        "vectorsearch-map-link"
       ]
     },
-    "ext.vectorsearch.explore": {
-      "scripts": [
-        "resources/ext.vectorsearch.explore.js"
+    "ext.vectorsearch.map": {
+      "packageFiles": [
+        "resources/ext.vectorsearch.map/index.js",
+        "resources/ext.vectorsearch.map/layout.js",
+        {
+          "name": "resources/ext.vectorsearch.map/config.json",
+          "config": [
+            "VectorSearchMapCategories",
+            "VectorSearchNamespaces"
+          ]
+        }
       ],
       "styles": [
-        "resources/ext.vectorsearch.explore.css"
+        "resources/ext.vectorsearch.map/map.css"
       ],
       "dependencies": [
         "mediawiki.api",
-        "mediawiki.util"
+        "mediawiki.util",
+        "mediawiki.jqueryMsg"
       ],
       "messages": [
         "vectorsearch-loading",
         "vectorsearch-failed",
-        "vectorsearch-explore-intro",
-        "vectorsearch-explore-back",
-        "vectorsearch-explore-current",
-        "vectorsearch-explore-neighbors",
-        "vectorsearch-explore-empty",
-        "vectorsearch-explore-category-legend",
-        "vectorsearch-explore-uncategorized",
-        "vectorsearch-explore-category-unavailable",
-        "vectorsearch-explore-search",
-        "vectorsearch-explore-missing",
-        "vectorsearch-explore-distance",
-        "apierror-vectorsearch-anchor"
+        "vectorsearch-empty",
+        "apierror-vectorsearch-anchor",
+        "vectorsearch-map-intro",
+        "vectorsearch-map-search-label",
+        "vectorsearch-map-search",
+        "vectorsearch-map-clear",
+        "vectorsearch-map-legend",
+        "vectorsearch-map-other",
+        "vectorsearch-map-uncategorized",
+        "vectorsearch-map-nearest",
+        "vectorsearch-map-hits",
+        "vectorsearch-map-section-nearest",
+        "vectorsearch-map-distance",
+        "vectorsearch-map-open",
+        "vectorsearch-map-zoom-in",
+        "vectorsearch-map-zoom-out",
+        "vectorsearch-map-fit",
+        "vectorsearch-map-pages",
+        "vectorsearch-map-not-on-map",
+        "vectorsearch-map-size",
+        "vectorsearch-map-back",
+        "vectorsearch-map-key-size",
+        "vectorsearch-map-key-width",
+        "vectorsearch-map-key-linked",
+        "vectorsearch-map-key-unlinked",
+        "vectorsearch-map-closeness",
+        "vectorsearch-map-link-both",
+        "vectorsearch-map-link-out",
+        "vectorsearch-map-link-in",
+        "vectorsearch-map-link-none"
       ]
     }
   },

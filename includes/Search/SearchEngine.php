@@ -21,6 +21,53 @@ final class SearchEngine {
 	}
 
 	/**
+	 * List the current indexed pages the viewer can read, in page order.
+	 * @param list<int> $namespaces
+	 * @param callable(PageSourceIdentity):bool $canRead
+	 * @return list<PageSourceIdentity>|null Null when more than $maxPages pages are indexed.
+	 */
+	public function mapPages( array $namespaces, int $maxPages, callable $canRead ): ?array {
+		$rows = $this->store->findPublishedPages( $this->embeddingKey, $namespaces, $maxPages + 1 );
+		if ( count( $rows ) > $maxPages ) {
+			return null;
+		}
+		$pages = [];
+		foreach ( $rows as $row ) {
+			$current = $this->source->getIdentity( (int)$row->vsp_page );
+			if ( $current !== null && $this->matchesIdentity( $row, $current ) && $canRead( $current ) ) {
+				$pages[] = $current;
+			}
+		}
+		return $pages;
+	}
+
+	/**
+	 * Build the semantic map for exactly these pages, so that no other page affects it.
+	 * @param list<PageSourceIdentity> $pages From mapPages().
+	 * @return list<array>
+	 */
+	public function map( array $pages ): array {
+		$ids = array_map( static fn ( PageSourceIdentity $page ): int => $page->pageId, $pages );
+		$vectors = $this->store->getPublishedVectors( $ids, $this->embeddingKey );
+		// A page whose index was reset between the two queries has no vectors here; leave it out.
+		$pages = array_values( array_filter(
+			$pages, static fn ( PageSourceIdentity $page ): bool => isset( $vectors[$page->pageId] )
+		) );
+		$layout = ( new MapBuilder() )->build(
+			array_map( static fn ( PageSourceIdentity $page ): array => $vectors[$page->pageId], $pages )
+		);
+		$nodes = [];
+		foreach ( $pages as $i => $page ) {
+			$nodes[] = [
+				'pageid' => $page->pageId,
+				'revid' => $page->revisionId,
+				'title' => $page->displayTitle,
+			] + $layout[$i];
+		}
+		return $nodes;
+	}
+
+	/**
 	 * @param list<int> $namespaces
 	 * @param callable(PageSourceIdentity):bool $canRead
 	 */

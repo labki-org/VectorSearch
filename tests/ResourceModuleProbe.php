@@ -16,7 +16,7 @@ final class VectorSearchResourceModuleProbe extends Maintenance {
 		$context = new Context( $loader, new FauxRequest( [ 'lang' => 'en', 'skin' => 'fallback' ] ) );
 		foreach ( [
 			'ext.vectorsearch' => 'vectorsearch-form',
-			'ext.vectorsearch.explore' => 'vectorsearch-explore',
+			'ext.vectorsearch.map' => 'vectorsearch-map',
 		] as $module => $element ) {
 			$script = $loader->getModule( $module )->getScript( $context );
 			if ( !str_contains( json_encode( $script ), $element ) ) {

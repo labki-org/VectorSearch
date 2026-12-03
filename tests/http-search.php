@@ -38,10 +38,24 @@ function hasSearchForm( CurlHandle $curl ): bool {
 		str_contains( $body, 'ext.vectorsearch' );
 }
 
-function hasExploreGraph( CurlHandle $curl ): bool {
-	$body = getSpecialPage( $curl, 'Special:VectorSearch/Explore' );
-	return str_contains( $body, 'id="vectorsearch-explore"' ) &&
-		str_contains( $body, 'ext.vectorsearch.explore' );
+function hasMap( CurlHandle $curl ): bool {
+	$body = getSpecialPage( $curl, 'Special:VectorSearch/Map' );
+	return str_contains( $body, 'id="vectorsearch-map"' ) &&
+		str_contains( $body, 'ext.vectorsearch.map' );
+}
+
+/** Check the map's shape and return its page titles. */
+function mapTitles( array $response ): array {
+	$pages = $response['vectorsearchmap']['pages'] ?? null;
+	expect( is_array( $pages ), 'The map request failed: ' . json_encode( $response ) );
+	foreach ( $pages as $i => $page ) {
+		expect( is_finite( (float)$page['x'] ) && is_finite( (float)$page['y'] ), 'A map position was not finite.' );
+		foreach ( $page['neighbors'] as [ $j, $distance ] ) {
+			expect( is_int( $j ) && $j !== $i && isset( $pages[$j] ) && is_numeric( $distance ),
+				'A map neighbour did not refer to another page on the map.' );
+		}
+	}
+	return array_column( $pages, 'title' );
 }
 
 function canLogIn( CurlHandle $curl, string $user, string $password ): bool {
@@ -113,6 +127,33 @@ if ( $scenario === 'explore-neighbors' ) {
 	echo "VectorSearch Explore neighbors fixture passed.\n";
 	exit;
 }
+if ( $scenario === 'map' ) {
+	$map = [ 'action' => 'vectorsearchmap', 'namespace' => '0' ];
+	expect( isset( requestApi( $curl, $map )['error'] ), 'An anonymous visitor received the map.' );
+	login( $curl, 'Reader', 'disposable-reader' );
+	expect( isset( requestApi( $curl, $map )['error'] ), 'A reader without the search right received the map.' );
+	curl_setopt( $curl, CURLOPT_COOKIELIST, 'ALL' );
+	login( $curl, 'Admin', 'disposable-admin' );
+	$titles = mapTitles( requestApi( $curl, $map ) );
+	expect( in_array( 'VectorSearch queue fixture', $titles, true ) &&
+		in_array( 'VectorSearch untracked fixture', $titles, true ), 'The map lacked an indexed page.' );
+	expect( mapTitles( requestApi( $curl, $map ) ) === $titles, 'A repeated map request changed.' );
+	curl_setopt( $curl, CURLOPT_COOKIELIST, 'ALL' );
+	login( $curl, 'ScopedReader', 'disposable-scoped' );
+	$scoped = mapTitles( requestApi( $curl, $map ) );
+	expect( !in_array( 'VectorSearch queue fixture', $scoped, true ) &&
+		count( $scoped ) === count( $titles ) - 1, 'The map disclosed a page that the caller cannot read.' );
+	echo "VectorSearch map fixture passed.\n";
+	exit;
+}
+if ( $scenario === 'map-size' ) {
+	login( $curl, 'Admin', 'disposable-admin' );
+	$response = requestApi( $curl, [ 'action' => 'vectorsearchmap' ] );
+	expect( ( $response['error']['code'] ?? '' ) === 'vectorsearch-map-size',
+		'The map exceeded its configured page limit.' );
+	echo "VectorSearch map size fixture passed.\n";
+	exit;
+}
 if ( in_array( $scenario, [ 'lag-current', 'lag-pending', 'lag-cap' ], true ) ) {
 	login( $curl, 'Admin', 'disposable-admin' );
 	$response = requestApi( $curl, $query, true );
@@ -130,11 +171,11 @@ if ( in_array( $scenario, [ 'lag-current', 'lag-pending', 'lag-cap' ], true ) ) 
 }
 expect( isset( requestApi( $curl, $query, true )['error'] ), 'Anonymous search unexpectedly succeeded.' );
 expect( !hasSearchForm( $curl ), 'Anonymous visitor received the search form.' );
-expect( !hasExploreGraph( $curl ), 'Anonymous visitor received the Explore graph.' );
+expect( !hasMap( $curl ), 'Anonymous visitor received the map.' );
 login( $curl, 'Reader', 'disposable-reader' );
 expect( isset( requestApi( $curl, $query, true )['error'] ), 'A reader without the search right received results.' );
 expect( !hasSearchForm( $curl ), 'A reader without the search right received the form.' );
-expect( !hasExploreGraph( $curl ), 'A reader without the search right received the Explore graph.' );
+expect( !hasMap( $curl ), 'A reader without the search right received the map.' );
 curl_setopt( $curl, CURLOPT_COOKIELIST, 'ALL' );
 login( $curl, 'ScopedReader', 'disposable-scoped' );
 $restricted = requestApi( $curl, $query, true );
@@ -143,7 +184,7 @@ expect( isset( $restricted['vectorsearch']['results'] ) && $restricted['vectorse
 curl_setopt( $curl, CURLOPT_COOKIELIST, 'ALL' );
 login( $curl, 'Admin', 'disposable-admin' );
 expect( hasSearchForm( $curl ), 'An authorized user could not use the search form.' );
-expect( hasExploreGraph( $curl ), 'An authorized user could not open Explore.' );
+expect( hasMap( $curl ), 'An authorized user could not open the map.' );
 $specialPages = getSpecialPage( $curl, 'Special:SpecialPages' );
 expect(
 	preg_match( '/id="mw-specialpagesgroup-labki">Labki<\/h2>\s*<div[^>]*><ul>(.*?)<\/ul>/s', $specialPages, $labki ) === 1 &&

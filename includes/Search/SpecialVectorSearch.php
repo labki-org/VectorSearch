@@ -27,12 +27,12 @@ final class SpecialVectorSearch extends SpecialPage {
 			return;
 		}
 
-		if ( $subPage === 'Explore' ) {
-			$output->setPageTitle( $this->msg( 'vectorsearch-explore-title' )->text() );
-			$output->addModules( 'ext.vectorsearch.explore' );
+		if ( $subPage === 'Map' ) {
+			$output->setPageTitle( $this->msg( 'vectorsearch-map-title' )->text() );
+			$output->addModules( 'ext.vectorsearch.map' );
 			$output->addHTML(
-				Html::element( 'div', [ 'id' => 'vectorsearch-explore' ] ) .
-				Html::element( 'noscript', [], $this->msg( 'vectorsearch-explore-noscript' )->text() )
+				Html::element( 'div', [ 'id' => 'vectorsearch-map' ] ) .
+				Html::element( 'noscript', [], $this->msg( 'vectorsearch-map-noscript' )->text() )
 			);
 			return;
 		}
@@ -50,7 +50,10 @@ final class SpecialVectorSearch extends SpecialPage {
 			Html::closeElement( 'form' ) .
 			Html::element( 'p', [ 'id' => 'vectorsearch-status', 'role' => 'status' ] ) .
 			Html::element( 'ol', [ 'id' => 'vectorsearch-results' ] ) .
-			Html::element( 'noscript', [], $this->msg( 'vectorsearch-noscript' )->text() )
+			Html::element( 'noscript', [], $this->msg( 'vectorsearch-noscript' )->text() ) .
+			Html::rawElement( 'p', [], Html::element( 'a', [
+				'href' => $this->getPageTitle( 'Map' )->getLocalURL(),
+			], $this->msg( 'vectorsearch-map-open-link' )->text() ) )
 		);
 	}
 }

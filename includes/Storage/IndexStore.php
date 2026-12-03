@@ -273,6 +273,58 @@ final class IndexStore {
 	}
 
 	/**
+	 * List the pages whose published index matches the embedding configuration, in page order.
+	 * The caller must revalidate page identity and viewer permissions before exposing a row.
+	 * @param list<int> $namespaces
+	 * @return list<object> Rows with vsp_page, vsp_indexed_rev, vsp_namespace and vsp_dbkey.
+	 */
+	public function findPublishedPages( string $embeddingKey, array $namespaces, int $limit ): array {
+		return iterator_to_array( $this->primaryDb->newSelectQueryBuilder()
+			->select( [ 'vsp_page', 'vsp_indexed_rev', 'vsp_namespace', 'vsp_dbkey' ] )
+			->from( self::PAGE )
+			->where( [
+				'vsp_namespace' => $namespaces,
+				'vsp_embedding_key' => self::binaryHash( $embeddingKey ),
+				'vsp_indexed_rev = vsp_desired_rev',
+			] )
+			->orderBy( 'vsp_page' )
+			->limit( $limit )
+			->caller( __METHOD__ )
+			->fetchResultSet(), false );
+	}
+
+	/**
+	 * Return the published chunk embeddings of the given pages, grouped by page.
+	 * @param list<int> $pageIds
+	 * @return array<int,list<list<float>>>
+	 */
+	public function getPublishedVectors( array $pageIds, string $embeddingKey ): array {
+		$vectors = [];
+		foreach ( array_chunk( $pageIds, 200 ) as $batch ) {
+			$rows = $this->primaryDb->newSelectQueryBuilder()
+				->select( [ 'vsc_page', 'vector_json' => 'VEC_ToText(vsc_embedding)' ] )
+				->from( self::CHUNK )
+				->join( self::PAGE, null, 'vsc_page = vsp_page' )
+				->where( [
+					'vsc_page' => $batch,
+					'vsp_embedding_key' => self::binaryHash( $embeddingKey ),
+					'vsp_indexed_rev = vsp_desired_rev',
+				] )
+				->orderBy( [ 'vsc_page', 'vsc_ordinal' ] )
+				->caller( __METHOD__ )
+				->fetchResultSet();
+			foreach ( $rows as $row ) {
+				$vector = json_decode( $row->vector_json, true );
+				if ( !is_array( $vector ) ) {
+					throw new InvalidArgumentException( 'Invalid stored vector' );
+				}
+				$vectors[(int)$row->vsc_page][] = $vector;
+			}
+		}
+		return $vectors;
+	}
+
+	/**
 	 * Return a bounded set of exact matches for a single embedding configuration.
 	 * The caller must revalidate page identity and viewer permissions before exposing a row.
 	 *

@@ -34,12 +34,12 @@
 					item.append( ' · ', hit.section );
 				}
 				const explore = document.createElement( 'a' );
-				explore.href = mw.util.getUrl( 'Special:VectorSearch/Explore', {
+				explore.href = mw.util.getUrl( 'Special:VectorSearch/Map', {
 					pageid: hit.pageid,
 					revid: hit.revid,
 					chunk: hit.chunk
 				} );
-				explore.textContent = mw.msg( 'vectorsearch-explore-link' );
+				explore.textContent = mw.msg( 'vectorsearch-map-link' );
 				item.append( ' · ', explore );
 				const excerpt = document.createElement( 'p' );
 				excerpt.textContent = hit.excerpt;
