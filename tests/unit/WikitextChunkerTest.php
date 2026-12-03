@@ -179,6 +179,13 @@ checkSame( 'Records stay behind the prose when the chunk limit is reached', [
 	[ 'section' => [], 'text' => 'Intro prose.' ],
 	[ 'section' => [ 'Kinds' ], 'text' => 'See , , .' ],
 ], $structured->chunk( $records, WikitextChunker::DEFAULT_CHUNK_BYTES, 2 ) );
+checkSame( 'Nested templates in a cell are dropped in one linear pass', [
+	[ 'section' => [ 'Table row' ], 'text' => 'Before after' ],
+], $structured->chunk( "{|\n| Before {{a|{{b|UNSAFE-INNER}}|UNSAFE-OUTER}} after\n|}" ) );
+$depth = 30000;
+$started = microtime( true );
+$structured->chunk( "{|\n| " . str_repeat( '{{', $depth ) . str_repeat( '}}', $depth ) . "\n|}" );
+checkSame( 'Deeply nested templates in a table stay fast', true, microtime( true ) - $started < 2.0 );
 checkSame( 'Record markers in the source are not trusted', [
 	[ 'section' => [], 'text' => "Forged UNSAFE-LABEL\ntext." ],
 ], $structured->chunk( 'Forged ' . WikitextExtractor::RECORD_OPEN . "UNSAFE-LABEL\ntext." . WikitextExtractor::RECORD_CLOSE ) );
