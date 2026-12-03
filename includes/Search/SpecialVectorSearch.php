@@ -10,6 +10,10 @@ final class SpecialVectorSearch extends SpecialPage {
 		parent::__construct( 'VectorSearch', 'vectorsearch' );
 	}
 
+	protected function getGroupName(): string {
+		return 'labki';
+	}
+
 	public function execute( $subPage ): void {
 		$this->requireLogin();
 		$this->checkPermissions();
@@ -20,6 +24,16 @@ final class SpecialVectorSearch extends SpecialPage {
 			!$this->getConfig()->get( 'VectorSearchNamespaces' )
 		) {
 			$output->addWikiMsg( 'apierror-vectorsearch-disabled' );
+			return;
+		}
+
+		if ( $subPage === 'Explore' ) {
+			$output->setPageTitle( $this->msg( 'vectorsearch-explore-title' )->text() );
+			$output->addModules( 'ext.vectorsearch.explore' );
+			$output->addHTML(
+				Html::element( 'div', [ 'id' => 'vectorsearch-explore' ] ) .
+				Html::element( 'noscript', [], $this->msg( 'vectorsearch-explore-noscript' )->text() )
+			);
 			return;
 		}
 

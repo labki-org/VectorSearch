@@ -98,7 +98,36 @@
       "messages": [
         "vectorsearch-loading",
         "vectorsearch-empty",
-        "vectorsearch-failed"
+        "vectorsearch-failed",
+        "vectorsearch-explore-link"
+      ]
+    },
+    "ext.vectorsearch.explore": {
+      "scripts": [
+        "resources/ext.vectorsearch.explore.js"
+      ],
+      "styles": [
+        "resources/ext.vectorsearch.explore.css"
+      ],
+      "dependencies": [
+        "mediawiki.api",
+        "mediawiki.util"
+      ],
+      "messages": [
+        "vectorsearch-loading",
+        "vectorsearch-failed",
+        "vectorsearch-explore-intro",
+        "vectorsearch-explore-back",
+        "vectorsearch-explore-current",
+        "vectorsearch-explore-neighbors",
+        "vectorsearch-explore-empty",
+        "vectorsearch-explore-category-legend",
+        "vectorsearch-explore-uncategorized",
+        "vectorsearch-explore-category-unavailable",
+        "vectorsearch-explore-search",
+        "vectorsearch-explore-missing",
+        "vectorsearch-explore-distance",
+        "apierror-vectorsearch-anchor"
       ]
     }
   },

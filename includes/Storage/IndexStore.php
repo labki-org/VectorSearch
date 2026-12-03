@@ -248,6 +248,30 @@ final class IndexStore {
 			->fetchField() !== false;
 	}
 
+	/** Look up a chunk of the requested published revision for use as a query. */
+	public function findAnchor(
+		int $pageId, int $revisionId, int $ordinal, string $embeddingKey, array $namespaces
+	): ?object {
+		$row = $this->primaryDb->newSelectQueryBuilder()
+			->select( [
+				'vsp_page', 'vsp_indexed_rev', 'vsp_namespace', 'vsp_dbkey',
+				'vsc_ordinal', 'vsc_section', 'vsc_text', 'vector_json' => 'VEC_ToText(vsc_embedding)',
+			] )
+			->from( self::CHUNK )
+			->join( self::PAGE, null, 'vsc_page = vsp_page' )
+			->where( [
+				'vsc_page' => $pageId,
+				'vsc_ordinal' => $ordinal,
+				'vsp_namespace' => $namespaces,
+				'vsp_embedding_key' => self::binaryHash( $embeddingKey ),
+				'vsp_indexed_rev' => $revisionId,
+				'vsp_desired_rev' => $revisionId,
+			] )
+			->caller( __METHOD__ )
+			->fetchRow();
+		return $row ?: null;
+	}
+
 	/**
 	 * Return a bounded set of exact matches for a single embedding configuration.
 	 * The caller must revalidate page identity and viewer permissions before exposing a row.
@@ -256,12 +280,14 @@ final class IndexStore {
 	 * @param list<int> $namespaces
 	 * @return list<object>
 	 */
-	public function findNearest( array $vector, string $embeddingKey, array $namespaces, int $limit ): array {
+	public function findNearest(
+		array $vector, string $embeddingKey, array $namespaces, int $limit, ?int $excludePage = null
+	): array {
 		$encoded = json_encode( EmbeddingVector::normalize( $vector ), JSON_THROW_ON_ERROR );
 		$literal = $this->primaryDb->addQuotes( $encoded );
-		$rows = $this->primaryDb->newSelectQueryBuilder()
+		$query = $this->primaryDb->newSelectQueryBuilder()
 			->select( [
-				'vsp_page', 'vsp_indexed_rev', 'vsp_namespace', 'vsp_dbkey', 'vsc_section', 'vsc_text',
+				'vsp_page', 'vsp_indexed_rev', 'vsp_namespace', 'vsp_dbkey', 'vsc_ordinal', 'vsc_section', 'vsc_text',
 				'distance' => "VEC_DISTANCE_COSINE(vsc_embedding, VEC_FromText($literal))",
 			] )
 			->from( self::CHUNK )
@@ -272,7 +298,11 @@ final class IndexStore {
 				'vsp_indexed_rev = vsp_desired_rev',
 			] )
 			->orderBy( [ 'distance', 'vsc_page', 'vsc_ordinal' ] )
-			->limit( $limit )
+			->limit( $limit );
+		if ( $excludePage !== null ) {
+			$query->andWhere( $this->primaryDb->expr( 'vsp_page', '!=', $excludePage ) );
+		}
+		$rows = $query
 			->caller( __METHOD__ )
 			->fetchResultSet();
 		return iterator_to_array( $rows, false );

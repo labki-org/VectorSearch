@@ -14,9 +14,14 @@ final class VectorSearchResourceModuleProbe extends Maintenance {
 	public function execute(): void {
 		$loader = MediaWikiServices::getInstance()->getResourceLoader();
 		$context = new Context( $loader, new FauxRequest( [ 'lang' => 'en', 'skin' => 'fallback' ] ) );
-		$script = $loader->getModule( 'ext.vectorsearch' )->getScript( $context );
-		if ( !str_contains( json_encode( $script ), 'vectorsearch-form' ) ) {
-			$this->fatalError( 'The ext.vectorsearch module did not load its script.' );
+		foreach ( [
+			'ext.vectorsearch' => 'vectorsearch-form',
+			'ext.vectorsearch.explore' => 'vectorsearch-explore',
+		] as $module => $element ) {
+			$script = $loader->getModule( $module )->getScript( $context );
+			if ( !str_contains( json_encode( $script ), $element ) ) {
+				$this->fatalError( "The $module module did not load its script." );
+			}
 		}
 		$this->output( "VectorSearch resource module fixture passed.\n" );
 	}
