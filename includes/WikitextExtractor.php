@@ -192,9 +192,23 @@ final class WikitextExtractor {
 	 */
 	private function tableRows( string $body ): array {
 		// Templates and parameters inside cells are never value-extracted; drop them whole.
-		do {
-			$body = preg_replace( '~\{\{(?:(?!\{\{|\}\}).)*\}\}~s', ' ', $body, -1, $count );
-		} while ( $count > 0 );
+		// One pass with a stack, so deep nesting stays linear; an unclosed {{ stays as text.
+		$pieces = [];
+		$opens = [];
+		foreach ( preg_split( '~(\{\{|\}\})~', $body, -1, PREG_SPLIT_DELIM_CAPTURE ) as $piece ) {
+			if ( $piece === '{{' ) {
+				$opens[] = count( $pieces );
+			} elseif ( $piece === '}}' && $opens !== [] ) {
+				$start = array_pop( $opens );
+				while ( count( $pieces ) > $start ) {
+					array_pop( $pieces );
+				}
+				$pieces[] = ' ';
+				continue;
+			}
+			$pieces[] = $piece;
+		}
+		$body = implode( '', $pieces );
 
 		$rows = [];
 		$row = [];
