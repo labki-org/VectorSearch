@@ -59,10 +59,19 @@ final class ApiVectorSearchMap extends ApiBase {
 				], $pages ),
 			], JSON_THROW_ON_ERROR ) );
 			$nodes = $cache->getWithSetCallback(
-				$cache->makeKey( 'vectorsearch-map', 1, $fingerprint ),
+				$cache->makeKey( 'vectorsearch-map', 2, $fingerprint ),
 				WANObjectCache::TTL_DAY,
-				static fn (): array => $engine->map( $pages )
+				static function ( $oldValue, &$ttl ) use ( $engine, $pages ): ?array {
+					$map = $engine->map( $pages );
+					if ( $map === null ) {
+						$ttl = WANObjectCache::TTL_UNCACHEABLE;
+					}
+					return $map;
+				}
 			);
+			if ( $nodes === null ) {
+				$this->dieWithError( 'apierror-vectorsearch-map-changing', 'vectorsearch-map-changing' );
+			}
 			$indexLag = $engine->getIndexLag( $allowed );
 		} catch ( DBError | InvalidArgumentException ) {
 			$this->dieWithError( 'apierror-vectorsearch-storage', 'vectorsearch-storage' );

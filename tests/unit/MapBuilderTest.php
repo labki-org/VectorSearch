@@ -27,7 +27,7 @@ $pages = [];
 foreach ( [ 0, 5, 10 ] as $axis ) {
 	for ( $i = 0; $i < 4; $i++ ) {
 		$seed = $axis * 10 + $i;
-		$pages[] = [ clusterVector( $axis, $seed ), clusterVector( $axis, $seed + 100 ) ];
+		$pages[] = MapBuilder::pageVector( [ clusterVector( $axis, $seed ), clusterVector( $axis, $seed + 100 ) ] );
 	}
 }
 $builder = new MapBuilder( 3 );
@@ -67,13 +67,13 @@ checkMap( 'An empty index gives an empty map.', $builder->build( [] ) === [] );
 
 // Identical pages, as the integration fixture's embedding provider produces, have no
 // variance to project. They must still yield finite coordinates and valid neighbours.
-$identical = array_fill( 0, 3, [ clusterVector( 0, 0 ) ] );
+$identical = array_fill( 0, 3, MapBuilder::pageVector( [ clusterVector( 0, 0 ) ] ) );
 $flat = $builder->build( $identical );
 foreach ( $flat as $i => $entry ) {
 	checkMap( 'Identical pages have finite coordinates.', is_finite( $entry['x'] ) && is_finite( $entry['y'] ) );
 	checkMap( 'Identical pages list each other at zero distance.', count( $entry['neighbors'] ) === 2 &&
 		abs( $entry['neighbors'][0][1] ) < 1e-6 );
 }
-checkMap( 'A single page has no neighbours.', $builder->build( [ [ clusterVector( 0, 0 ) ] ] )[0]['neighbors'] === [] );
+checkMap( 'A single page has no neighbours.', $builder->build( [ $identical[0] ] )[0]['neighbors'] === [] );
 
 echo "Map builder tests passed.\n";

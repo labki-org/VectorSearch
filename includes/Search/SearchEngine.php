@@ -44,15 +44,20 @@ final class SearchEngine {
 	/**
 	 * Build the semantic map for exactly these pages, so that no other page affects it.
 	 * @param list<PageSourceIdentity> $pages From mapPages().
-	 * @return list<array>
+	 * @return list<array>|null Null if a publication changed while building the map.
 	 */
-	public function map( array $pages ): array {
-		$ids = array_map( static fn ( PageSourceIdentity $page ): int => $page->pageId, $pages );
-		$vectors = $this->store->getPublishedVectors( $ids, $this->embeddingKey );
-		// A page whose index was reset between the two queries has no vectors here; leave it out.
-		$pages = array_values( array_filter(
-			$pages, static fn ( PageSourceIdentity $page ): bool => isset( $vectors[$page->pageId] )
-		) );
+	public function map( array $pages ): ?array {
+		$expected = [];
+		foreach ( $pages as $page ) {
+			$expected[$page->pageId] = [ $page->revisionId, $page->namespace, $page->dbKey ];
+		}
+		$vectors = [];
+		foreach ( $this->store->getPublishedChunkGroups( $expected, $this->embeddingKey ) as $id => $chunks ) {
+			$vectors[$id] = MapBuilder::pageVector( $chunks );
+		}
+		if ( count( $vectors ) !== count( $pages ) ) {
+			return null;
+		}
 		$layout = ( new MapBuilder() )->build(
 			array_map( static fn ( PageSourceIdentity $page ): array => $vectors[$page->pageId], $pages )
 		);

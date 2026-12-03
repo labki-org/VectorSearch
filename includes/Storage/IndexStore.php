@@ -282,6 +282,7 @@ final class IndexStore {
 		return iterator_to_array( $this->primaryDb->newSelectQueryBuilder()
 			->select( [ 'vsp_page', 'vsp_indexed_rev', 'vsp_namespace', 'vsp_dbkey' ] )
 			->from( self::PAGE )
+			->join( self::CHUNK, null, 'vsc_page = vsp_page AND vsc_ordinal = 0' )
 			->where( [
 				'vsp_namespace' => $namespaces,
 				'vsp_embedding_key' => self::binaryHash( $embeddingKey ),
@@ -294,15 +295,17 @@ final class IndexStore {
 	}
 
 	/**
-	 * Return the published chunk embeddings of the given pages, grouped by page.
-	 * @param list<int> $pageIds
-	 * @return array<int,list<list<float>>>
+	 * Yield the chunks for one unchanged published page at a time.
+	 * @param array<int,array{int,int,string}> $expected Revision, namespace and DB key by page ID.
+	 * @return iterable<int,list<list<float>>>
 	 */
-	public function getPublishedVectors( array $pageIds, string $embeddingKey ): array {
-		$vectors = [];
-		foreach ( array_chunk( $pageIds, 200 ) as $batch ) {
+	public function getPublishedChunkGroups( array $expected, string $embeddingKey ): iterable {
+		foreach ( array_chunk( array_keys( $expected ), 16 ) as $batch ) {
 			$rows = $this->primaryDb->newSelectQueryBuilder()
-				->select( [ 'vsc_page', 'vector_json' => 'VEC_ToText(vsc_embedding)' ] )
+				->select( [
+					'vsc_page', 'vsp_indexed_rev', 'vsp_namespace', 'vsp_dbkey',
+					'vector_json' => 'VEC_ToText(vsc_embedding)',
+				] )
 				->from( self::CHUNK )
 				->join( self::PAGE, null, 'vsc_page = vsp_page' )
 				->where( [
@@ -313,15 +316,28 @@ final class IndexStore {
 				->orderBy( [ 'vsc_page', 'vsc_ordinal' ] )
 				->caller( __METHOD__ )
 				->fetchResultSet();
+			$page = null;
+			$chunks = [];
 			foreach ( $rows as $row ) {
+				$id = (int)$row->vsc_page;
+				if ( $expected[$id] !== [ (int)$row->vsp_indexed_rev, (int)$row->vsp_namespace, $row->vsp_dbkey ] ) {
+					continue;
+				}
+				if ( $page !== null && $page !== $id ) {
+					yield $page => $chunks;
+					$chunks = [];
+				}
+				$page = $id;
 				$vector = json_decode( $row->vector_json, true );
 				if ( !is_array( $vector ) ) {
 					throw new InvalidArgumentException( 'Invalid stored vector' );
 				}
-				$vectors[(int)$row->vsc_page][] = $vector;
+				$chunks[] = $vector;
+			}
+			if ( $page !== null ) {
+				yield $page => $chunks;
 			}
 		}
-		return $vectors;
 	}
 
 	/**

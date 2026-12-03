@@ -63,6 +63,15 @@ html.skin-theme-clientpref-night #vectorsearch-map {
 	margin-block: 0.75em;
 }
 
+.vs-map-picker {
+	margin-block: 0.5rem;
+}
+
+.vs-map-picker select {
+	max-width: min( 72%, 24rem );
+	margin-inline-start: 0.5rem;
+}
+
 .vs-map-search input {
 	flex: 1 1 auto;
 	max-width: 32em;

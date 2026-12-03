@@ -5,7 +5,7 @@ declare( strict_types = 1 );
 namespace MediaWiki\Extension\VectorSearch\Search;
 
 /**
- * Turn chunk embeddings into the data the semantic map needs: each page's nearest pages by
+ * Turn page embeddings into the data the semantic map needs: each page's nearest pages by
  * cosine distance between page vectors, and a 2D starting position from principal components.
  * The result depends only on its input, so the same index always gives the same map.
  */
@@ -14,12 +14,11 @@ final class MapBuilder {
 	}
 
 	/**
-	 * @param list<list<list<float>>> $chunkVectors Each page's chunk embeddings, in page order.
+	 * @param list<list<float>> $vectors Normalized page embeddings, in page order.
 	 * @return list<array{x:float,y:float,neighbors:list<array{0:int,1:float}>}> One entry per page,
 	 *   in input order. Neighbours are page indexes with cosine distance, nearest first.
 	 */
-	public function build( array $chunkVectors ): array {
-		$vectors = array_map( [ self::class, 'pageVector' ], $chunkVectors );
+	public function build( array $vectors ): array {
 		$count = count( $vectors );
 		if ( $count === 0 ) {
 			return [];

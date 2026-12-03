@@ -51,8 +51,16 @@
 	input.placeholder = mw.msg( 'vectorsearch-map-search-label' );
 	const submit = element( 'button', '', mw.msg( 'vectorsearch-map-search' ) );
 	submit.type = 'submit';
+	submit.disabled = true;
 	const clear = button( '', mw.msg( 'vectorsearch-map-clear' ), () => setSelection( null, true ) );
+	clear.disabled = true;
 	form.append( input, submit, clear );
+	const pickerLabel = element( 'label', 'vs-map-picker', mw.msg( 'vectorsearch-map-pick-page' ) );
+	const picker = element( 'select' );
+	picker.append( element( 'option', '', mw.msg( 'vectorsearch-map-pick-placeholder' ) ) );
+	picker.options[ 0 ].value = '';
+	pickerLabel.append( picker );
+	pickerLabel.hidden = true;
 	const back = element( 'a', 'vs-map-back', mw.msg( 'vectorsearch-map-back' ) );
 	back.href = mw.util.getUrl( 'Special:VectorSearch' );
 
@@ -95,7 +103,7 @@
 	}
 	root.append(
 		element( 'p', 'vs-map-intro', mw.msg( 'vectorsearch-map-intro' ) ),
-		form, status, body, legend, key, back
+		form, pickerLabel, status, body, legend, key, back
 	);
 
 	// State.
@@ -135,7 +143,7 @@
 		return last.length > 40 ? last.slice( 0, 39 ) + '…' : last;
 	}
 
-	// Categories: each page takes its category that is most common on the map, so rare
+	// Categories: prefer configured topics, then use the category most common on the map so rare
 	// maintenance or tracking categories do not decide a page's colour.
 	async function loadCategories() {
 		const lists = new Map();
@@ -168,9 +176,11 @@
 			}
 		}
 		const byCount = ( a, b ) => counts.get( b ) - counts.get( a ) || a.localeCompare( b );
+		const preferred = Array.from( new Set( config.VectorSearchMapCategories || [] ) );
 		for ( const node of nodes ) {
 			const list = lists.get( node.pageid ) ?? [];
-			node.category = list.length ? list.slice().sort( byCount )[ 0 ] : null;
+			node.category = preferred.find( ( category ) => list.includes( category ) ) ??
+				list.slice().sort( byCount )[ 0 ] ?? null;
 		}
 		const used = new Map();
 		for ( const node of nodes ) {
@@ -179,7 +189,6 @@
 		// Markers go first to the categories the wiki lists in $wgVectorSearchMapCategories,
 		// in that order, then to the most common others, so a configured category keeps its
 		// marker as page counts change.
-		const preferred = ( config.VectorSearchMapCategories || [] ).filter( ( c ) => used.has( c ) );
 		const ranked = preferred.concat( Array.from( used.keys() )
 			.filter( ( c ) => c !== null && !preferred.includes( c ) )
 			.sort( ( a, b ) => used.get( b ) - used.get( a ) || a.localeCompare( b ) ) );
@@ -187,7 +196,7 @@
 		for ( const node of nodes ) {
 			node.slot = slot.has( node.category ) ? slot.get( node.category ) : -1;
 		}
-		renderLegend( ranked, used );
+		renderLegend( ranked.filter( ( category ) => used.has( category ) ), used );
 	}
 
 	function colorOf( node ) {
@@ -518,7 +527,11 @@
 	}
 
 	function setSelection( next, updateUrl ) {
+		// A new selection takes ownership of the view, including while a search is pending.
+		request++;
+		status.textContent = nodes.length ? '' : mw.msg( 'vectorsearch-empty' );
 		selection = next;
+		picker.value = next?.focus >= 0 ? String( nodes[ next.focus ].pageid ) : '';
 		if ( next === null ) {
 			fitTo = null;
 		}
@@ -755,6 +768,14 @@
 		event.preventDefault();
 		zoomBy( Math.exp( -event.deltaY * 0.0015 ), event.offsetX, event.offsetY );
 	}, { passive: false } );
+	picker.addEventListener( 'change', () => {
+		const index = byPageId.get( Number( picker.value ) );
+		if ( index !== undefined ) {
+			selectPage( index, true );
+		} else {
+			setSelection( null, true );
+		}
+	} );
 	form.addEventListener( 'submit', ( event ) => {
 		event.preventDefault();
 		const query = input.value.trim();
@@ -826,8 +847,11 @@
 		try {
 			response = await api.get( { action: 'vectorsearchmap', formatversion: 2 } );
 		} catch ( error ) {
-			status.textContent = mw.msg( error === 'vectorsearch-map-size' ?
-				'vectorsearch-map-size' : 'vectorsearch-failed' );
+			const messages = {
+				'vectorsearch-map-size': 'vectorsearch-map-size',
+				'vectorsearch-map-changing': 'apierror-vectorsearch-map-changing'
+			};
+			status.textContent = mw.msg( messages[ error ] ?? 'vectorsearch-failed' );
 			return;
 		}
 		nodes = response.vectorsearchmap.pages.map( ( page ) => Object.assign( { closeness: 0, slot: -1, category: null }, page ) );
@@ -860,6 +884,14 @@
 		} catch ( error ) {
 			// The map stays usable without category colours.
 		}
+		for ( const node of [ ...nodes ].sort( ( a, b ) => a.title.localeCompare( b.title ) ) ) {
+			const option = element( 'option', '', node.title );
+			option.value = String( node.pageid );
+			picker.append( option );
+		}
+		pickerLabel.hidden = !nodes.length;
+		submit.disabled = false;
+		clear.disabled = false;
 		applyUrl();
 		requestAnimationFrame( animate );
 		loadLinks().catch( () => {} );
