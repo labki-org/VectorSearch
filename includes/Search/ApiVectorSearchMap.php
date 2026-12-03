@@ -58,11 +58,15 @@ final class ApiVectorSearchMap extends ApiBase {
 			$nodes = $cache->getWithSetCallback(
 				$cache->makeKey( 'vectorsearch-map', 2, $fingerprint ),
 				WANObjectCache::TTL_DAY,
-				static function ( $oldValue, &$ttl ) use ( $engine, $pages ): ?array {
+				static function ( $oldValue, &$ttl, array &$setOpts ) use ( $engine, $pages ): ?array {
 					$map = $engine->map( $pages );
 					if ( $map === null ) {
 						$ttl = WANObjectCache::TTL_UNCACHEABLE;
 					}
+					// The key names every page revision the map is built from, and map() gives
+					// null if any of them changed while it ran, so a slow build is not stale data.
+					// Without this, a build over seven seconds is cached for only 30 seconds.
+					$setOpts['since'] = microtime( true );
 					return $map;
 				}
 			);
