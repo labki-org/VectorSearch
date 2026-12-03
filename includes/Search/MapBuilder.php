@@ -24,7 +24,7 @@ final class MapBuilder {
 			return [];
 		}
 		$similarity = self::similarities( $vectors );
-		[ $xs, $ys ] = self::project( $vectors );
+		[ $xs, $ys ] = self::project( $vectors, $similarity );
 		$pages = [];
 		for ( $i = 0; $i < $count; $i++ ) {
 			$row = $similarity[$i];
@@ -99,9 +99,11 @@ final class MapBuilder {
 	 * Project centred vectors onto their first two principal components by power iteration
 	 * on the Gram matrix, which is small when there are fewer pages than dimensions.
 	 * @param list<list<float>> $vectors
+	 * @param array<int,array<int,float>>|null $dots Pairwise dot products of the vectors, if
+	 *   already known; the diagonal is not used.
 	 * @return array{0:list<float>,1:list<float>}
 	 */
-	public static function project( array $vectors ): array {
+	public static function project( array $vectors, ?array $dots = null ): array {
 		$count = count( $vectors );
 		$dimensions = count( $vectors[0] );
 		$mean = array_fill( 0, $dimensions, 0.0 );
@@ -110,22 +112,45 @@ final class MapBuilder {
 				$mean[$d] += $value / $count;
 			}
 		}
-		$centred = array_map(
-			static fn ( array $vector ): array => array_map(
-				static fn ( float $value, float $centre ): float => $value - $centre, $vector, $mean
-			),
-			$vectors
-		);
+		// The centred Gram matrix follows from the plain dot products:
+		// (a - m)·(b - m) = a·b - a·m - b·m + m·m.
+		$alongMean = [];
+		$self = [];
+		foreach ( $vectors as $i => $vector ) {
+			$withMean = 0.0;
+			$withSelf = 0.0;
+			foreach ( $vector as $d => $value ) {
+				$withMean += $value * $mean[$d];
+				$withSelf += $value * $value;
+			}
+			$alongMean[$i] = $withMean;
+			$self[$i] = $withSelf;
+		}
+		$meanSquared = 0.0;
+		foreach ( $mean as $value ) {
+			$meanSquared += $value * $value;
+		}
 		$gram = [];
 		for ( $i = 0; $i < $count; $i++ ) {
-			for ( $j = $i; $j < $count; $j++ ) {
-				$dot = 0.0;
-				foreach ( $centred[$i] as $d => $value ) {
-					$dot += $value * $centred[$j][$d];
+			$row = [];
+			for ( $j = 0; $j < $count; $j++ ) {
+				if ( $j < $i ) {
+					$row[] = $gram[$j][$i];
+					continue;
 				}
-				$gram[$i][$j] = $dot;
-				$gram[$j][$i] = $dot;
+				if ( $i === $j ) {
+					$dot = $self[$i];
+				} elseif ( $dots !== null ) {
+					$dot = $dots[$i][$j];
+				} else {
+					$dot = 0.0;
+					foreach ( $vectors[$i] as $d => $value ) {
+						$dot += $value * $vectors[$j][$d];
+					}
+				}
+				$row[] = $dot - $alongMean[$i] - $alongMean[$j] + $meanSquared;
 			}
+			$gram[] = $row;
 		}
 		$axes = [];
 		for ( $component = 0; $component < 2; $component++ ) {
@@ -140,9 +165,9 @@ final class MapBuilder {
 					$v = self::removeComponent( $v, $previous );
 				}
 				$next = [];
-				for ( $i = 0; $i < $count; $i++ ) {
+				foreach ( $gram as $row ) {
 					$value = 0.0;
-					foreach ( $gram[$i] as $j => $entry ) {
+					foreach ( $row as $j => $entry ) {
 						$value += $entry * $v[$j];
 					}
 					$next[] = $value;
@@ -153,7 +178,16 @@ final class MapBuilder {
 					break;
 				}
 				$eigenvalue = $norm;
-				$v = array_map( static fn ( float $value ): float => $value / $norm, $next );
+				$change = 0.0;
+				foreach ( $next as $i => $value ) {
+					$next[$i] = $value / $norm;
+					$change = max( $change, abs( $next[$i] - $v[$i] ) );
+				}
+				$v = $next;
+				// Stop once the axis has settled well below the six decimals the map keeps.
+				if ( $change < 1e-9 ) {
+					break;
+				}
 			}
 			$axes[] = [ $v, $eigenvalue ];
 		}

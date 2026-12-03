@@ -161,13 +161,18 @@
 	async function loadCategories() {
 		const lists = new Map();
 		const ids = nodes.map( ( node ) => node.pageid );
+		// The map waits for colours, so the batches load at once rather than in turn.
+		const batches = [];
 		for ( let i = 0; i < ids.length; i += 50 ) {
+			batches.push( ids.slice( i, i + 50 ) );
+		}
+		await Promise.all( batches.map( async ( batch ) => {
 			let next = {};
 			do {
 				const response = await api.get( Object.assign( {
 					action: 'query',
 					prop: 'categories',
-					pageids: ids.slice( i, i + 50 ).join( '|' ),
+					pageids: batch.join( '|' ),
 					clshow: '!hidden',
 					cllimit: 'max',
 					formatversion: 2
@@ -181,7 +186,7 @@
 				}
 				next = response.continue ?? null;
 			} while ( next );
-		}
+		} ) );
 		const counts = new Map();
 		for ( const list of lists.values() ) {
 			for ( const category of list ) {

@@ -63,6 +63,20 @@ foreach ( $map as $i => $entry ) {
 }
 
 checkMap( 'The same input gives the same map.', $builder->build( $pages ) === $map );
+
+// Projecting from known dot products gives the positions computed from the vectors alone.
+$dots = [];
+foreach ( $pages as $i => $a ) {
+	foreach ( $pages as $j => $b ) {
+		$dots[$i][$j] = array_sum( array_map( static fn ( float $x, float $y ): float => $x * $y, $a, $b ) );
+	}
+}
+[ $xsFromVectors, $ysFromVectors ] = MapBuilder::project( $pages );
+[ $xsFromDots, $ysFromDots ] = MapBuilder::project( $pages, $dots );
+foreach ( $pages as $i => $unused ) {
+	checkMap( 'Known dot products give the same projection.',
+		abs( $xsFromVectors[$i] - $xsFromDots[$i] ) < 1e-9 && abs( $ysFromVectors[$i] - $ysFromDots[$i] ) < 1e-9 );
+}
 checkMap( 'An empty index gives an empty map.', $builder->build( [] ) === [] );
 
 // Identical pages, as the integration fixture's embedding provider produces, have no
