@@ -46,7 +46,7 @@
     },
     "VectorSearchIndexStructuredValues": {
       "value": false,
-      "description": "Include literal named template values and semantic property links in indexed source."
+      "description": "Include literal named template values, semantic property links, and visible table rows in indexed source. Table rows and subobject entries are chunked separately after the prose."
     },
     "VectorSearchMapMaxPages": {
       "value": 500,

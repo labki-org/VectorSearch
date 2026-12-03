@@ -18,7 +18,20 @@ final class WikitextExtractor {
 	private const BLOCK_TAGS = [ 'blockquote', 'br', 'div', 'hr', 'li', 'p' ];
 	private const VOID_TAGS = [ 'br', 'hr', 'img', 'input', 'link', 'meta', 'wbr' ];
 
+	/**
+	 * Under the structured policy, each subobject entry and each wikitable row is emitted
+	 * between a line holding RECORD_OPEN and its label and a line holding RECORD_CLOSE, so
+	 * the chunker can give it a chunk of its own. Both characters are removed from the
+	 * source first.
+	 */
+	public const RECORD_OPEN = "\u{1E}";
+	public const RECORD_CLOSE = "\u{1F}";
+
 	public function __construct( private readonly bool $indexStructuredValues = false ) {
+	}
+
+	public function marksRecords(): bool {
+		return $this->indexStructuredValues;
 	}
 
 	public function extract( string $source ): string {
@@ -26,6 +39,9 @@ final class WikitextExtractor {
 			return '';
 		}
 
+		if ( $this->indexStructuredValues ) {
+			$source = strtr( $source, [ self::RECORD_OPEN => '', self::RECORD_CLOSE => '' ] );
+		}
 		$source = $this->stripHtml( $source );
 		$source = $this->stripContainers( $source );
 
@@ -108,6 +124,7 @@ final class WikitextExtractor {
 		$position = 0;
 		$result = '';
 		$templateStart = null;
+		$tableStart = null;
 
 		while ( preg_match( '~\{\{\{|\{\{|\{\||\}\}\}?|\|\}~',
 			$source, $match, PREG_OFFSET_CAPTURE, $position
@@ -122,6 +139,9 @@ final class WikitextExtractor {
 				if ( count( $expected ) === 1 && $token === '{{' && $this->indexStructuredValues ) {
 					$templateStart = $position;
 				}
+				if ( count( $expected ) === 1 && $token === '{|' && $this->indexStructuredValues ) {
+					$tableStart = $position;
+				}
 				continue;
 			}
 
@@ -129,9 +149,21 @@ final class WikitextExtractor {
 			if ( $closer !== false && str_starts_with( $token, $closer ) ) {
 				$position = $offset + strlen( $closer );
 				array_pop( $expected );
+				if ( $expected === [] && $tableStart !== null ) {
+					// Each row is a record: one row answers a lookup better than a whole table does.
+					foreach ( $this->tableRows( substr( $source, $tableStart, $offset - $tableStart ) ) as $row ) {
+						$result .= "\n" . self::RECORD_OPEN . "Table row\n$row\n" . self::RECORD_CLOSE . "\n";
+					}
+					$tableStart = null;
+				}
 				if ( $expected === [] && $templateStart !== null ) {
-					$values = $this->extractTemplateValues( substr( $source, $templateStart, $offset - $templateStart ) );
-					if ( $values !== [] ) {
+					$body = substr( $source, $templateStart, $offset - $templateStart );
+					$values = $this->extractTemplateValues( $body );
+					$record = $this->recordLabel( $body );
+					if ( $values !== [] && $record !== null ) {
+						$result .= "\n" . self::RECORD_OPEN . $record . "\n" . implode( "\n", $values ) .
+							"\n" . self::RECORD_CLOSE . "\n";
+					} elseif ( $values !== [] ) {
 						$result .= "\n" . implode( "\n", $values ) . "\n";
 					}
 					$templateStart = null;
@@ -148,6 +180,117 @@ final class WikitextExtractor {
 			$result .= substr( $source, $position );
 		}
 		return $result;
+	}
+
+	/**
+	 * A wikitable's rows as text. When the first row is all header cells, each later cell is
+	 * labelled with its column ("Write it as: Decision"), and a caption leads every row, so
+	 * each row reads on its own. Only literal cell text is kept: attributes, templates and
+	 * nested tables are dropped, and so are rows and cells styled display:none.
+	 *
+	 * @return list<string>
+	 */
+	private function tableRows( string $body ): array {
+		// Templates and parameters inside cells are never value-extracted; drop them whole.
+		do {
+			$body = preg_replace( '~\{\{(?:(?!\{\{|\}\}).)*\}\}~s', ' ', $body, -1, $count );
+		} while ( $count > 0 );
+
+		$rows = [];
+		$row = [];
+		$nested = 0;
+		$hiddenRow = false;
+		$caption = '';
+		foreach ( array_slice( preg_split( '/\R/u', $body ), 1 ) as $raw ) {
+			$line = trim( $raw );
+			if ( str_starts_with( $line, '{|' ) ) {
+				$nested++;
+				continue;
+			}
+			if ( $nested > 0 ) {
+				$nested -= str_starts_with( $line, '|}' ) ? 1 : 0;
+				continue;
+			}
+			if ( str_starts_with( $line, '|-' ) ) {
+				if ( $row !== [] && !$hiddenRow ) {
+					$rows[] = $row;
+				}
+				$row = [];
+				$hiddenRow = (bool)preg_match( '~display\s*:\s*none~i', $line );
+			} elseif ( str_starts_with( $line, '|+' ) ) {
+				$caption = $this->cellText( substr( $line, 2 ) ) ?? '';
+			} elseif ( $line !== '' && ( $line[0] === '!' || $line[0] === '|' ) ) {
+				$header = $line[0] === '!';
+				foreach ( preg_split( $header ? '~!!|\|\|~' : '~\|\|~', substr( $line, 1 ) ) as $cell ) {
+					$row[] = [ $header, $this->cellText( $cell ) ];
+				}
+			} elseif ( $line !== '' && $row !== [] && $row[count( $row ) - 1][1] !== null ) {
+				// A cell's text continues on the next line.
+				$row[count( $row ) - 1][1] = trim( $row[count( $row ) - 1][1] . ' ' . $line );
+			}
+		}
+		if ( $row !== [] && !$hiddenRow ) {
+			$rows[] = $row;
+		}
+
+		$labels = [];
+		if ( $rows !== [] && array_filter( $rows[0], static fn ( array $cell ): bool => !$cell[0] ) === [] ) {
+			$labels = array_map( static fn ( array $cell ): string => $cell[1] ?? '', array_shift( $rows ) );
+		}
+		$lines = [];
+		foreach ( $rows as $cells ) {
+			$parts = $caption !== '' ? [ $caption ] : [];
+			foreach ( $cells as $i => [ , $text ] ) {
+				if ( $text === null || $text === '' ) {
+					continue;
+				}
+				$label = $labels[$i] ?? '';
+				$parts[] = $label !== '' ? "$label: $text" : $text;
+			}
+			if ( count( $parts ) > ( $caption !== '' ? 1 : 0 ) ) {
+				$lines[] = implode( '; ', $parts );
+			}
+		}
+		return $lines;
+	}
+
+	/**
+	 * A cell's literal text without its attributes, or null for a cell styled display:none.
+	 * The first "|" outside a link separates attributes from content.
+	 */
+	private function cellText( string $cell ): ?string {
+		$depth = 0;
+		$length = strlen( $cell );
+		for ( $i = 0; $i < $length; $i++ ) {
+			if ( substr( $cell, $i, 2 ) === '[[' ) {
+				$depth++;
+				$i++;
+			} elseif ( substr( $cell, $i, 2 ) === ']]' ) {
+				$depth = max( 0, $depth - 1 );
+				$i++;
+			} elseif ( $cell[$i] === '|' && $depth === 0 ) {
+				if ( preg_match( '~display\s*:\s*none~i', substr( $cell, 0, $i ) ) ) {
+					return null;
+				}
+				$cell = substr( $cell, $i + 1 );
+				break;
+			}
+		}
+		return trim( preg_replace( '/\s+/u', ' ', $cell ) );
+	}
+
+	/**
+	 * The record label for a subobject entry such as {{Finding/subobject|...}}, or null for
+	 * any other template. Subobjects are separate entities stored on the page, so each one is
+	 * embedded on its own instead of being averaged into the surrounding section.
+	 */
+	private function recordLabel( string $body ): ?string {
+		$name = trim( explode( '|', $body, 2 )[0] );
+		if ( !preg_match( '~^(?:Template:\s*)?([^\s#:{}\[\]<>|/][^#:{}\[\]<>|\r\n]*?)\s*/\s*subobject$~iuD', $name, $match ) ) {
+			return null;
+		}
+		$label = str_replace( '_', ' ', trim( $match[1] ) );
+		return strlen( $label ) <= 128 ? $label : null;
 	}
 
 	/** @return list<string> */
@@ -243,11 +386,14 @@ final class WikitextExtractor {
 
 			// Namespaced and semantic links are omitted unless the structured policy allows a property value.
 			if ( str_contains( $decodedTarget, ':' ) ) {
-				$result .= $this->indexStructuredValues &&
+				if ( $this->indexStructuredValues &&
 					preg_match( '~^([^:#\[\]{}<>]+)::\s*(\S.*)$~sD', $target, $property ) &&
 					!str_contains( html_entity_decode( $property[1], ENT_QUOTES | ENT_HTML5, 'UTF-8' ), ':' )
-					? str_replace( '_', ' ', trim( $property[1] ) ) . ': ' . $property[2]
-					: ' ';
+				) {
+					$result .= str_replace( '_', ' ', trim( $property[1] ) ) . ': ' . $property[2];
+				} else {
+					$result .= ' ';
+				}
 				continue;
 			}
 

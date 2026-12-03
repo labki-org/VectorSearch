@@ -7,7 +7,7 @@ use MediaWiki\Extension\VectorSearch\WikitextChunker;
 
 final class ChunkPlanner {
 	private const EXTRACTION_VERSION = 'wikitext-source-1';
-	private const STRUCTURED_EXTRACTION_VERSION = 'wikitext-source-structured-2';
+	private const STRUCTURED_EXTRACTION_VERSION = 'wikitext-source-structured-3';
 
 	public function __construct( private readonly WikitextChunker $chunker ) {
 	}
