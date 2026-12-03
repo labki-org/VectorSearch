@@ -1,6 +1,6 @@
 # VectorSearch for MediaWiki
 
-VectorSearch is a standalone extension that stores embeddings in MediaWiki's MariaDB database. It provides asynchronous indexing, an authenticated Action API, and a browser search form.
+VectorSearch is a standalone extension that stores embeddings in MediaWiki's MariaDB database. It provides asynchronous indexing, an Action API, a browser search form, and a semantic map.
 
 ## Installation
 
@@ -41,7 +41,7 @@ The extension also reconciles automatically. Edits to indexed pages and searches
 
 Open `Special:VectorSearch` for the wiki search form, or send the Action API request below.
 
-Send an authenticated POST to `api.php` with `action=vectorsearch`, `query`, and `format=json`. Optional parameters are `namespace`, `limit` (1–50, default 10), and `mode` (`page` or `chunk`). Results contain the current page and revision IDs, the current revision's ISO 8601 `timestamp` in UTC, title, section, excerpt, and cosine distance. Lower distances indicate closer matches. Page mode returns the best visible chunk for each page. Results can be shorter than requested when candidate pages are stale or unreadable.
+Send a POST to `api.php` with `action=vectorsearch`, `query`, and `format=json`. Optional parameters are `namespace`, `limit` (1–50, default 10), and `mode` (`page` or `chunk`). Results contain the current page and revision IDs, the current revision's ISO 8601 `timestamp` in UTC, title, section, excerpt, and cosine distance. Lower distances indicate closer matches. Page mode returns the best visible chunk for each page. Results can be shorter than requested when candidate pages are stale or unreadable.
 
 To search from a stored section instead of new text, set `explore=1` and give the section's `pageid`, `revid`, and `chunk` in place of `query`. Searches with `explore=1` return each result's `chunk` ordinal for this purpose. The response adds an `anchor` with the starting section and leaves its page out of the results. This makes no request to the embedding provider. A section from an outdated revision, or from a page the caller cannot read, returns the `vectorsearch-anchor` error.
 
@@ -58,5 +58,15 @@ The map reads `action=vectorsearchmap` (GET, same rights and rate limit as searc
 ## Rights
 
 The caller needs the wiki `read` and `vectorsearch` rights. The extension grants `vectorsearch` to sysops by default. A bot password needs the `vectorsearch` grant in addition to its account having the right. Use separate accounts and bot credentials when revision authorship and independent revocation matter. Configure a MediaWiki rate limit before granting it to other users, for example `$wgRateLimits['vectorsearch']['user'] = [ 30, 60 ];`. Queries are sent to the configured embedding provider. Disable debug SQL and HTTP request logging when using private content.
+
+On a public wiki, grant the right to anonymous visitors to open search and the map to everyone, and limit them per IP and per subnet:
+
+```php
+$wgGroupPermissions['*']['vectorsearch'] = true;
+$wgRateLimits['vectorsearch']['ip'] = [ 30, 60 ];
+$wgRateLimits['vectorsearch']['subnet'] = [ 120, 60 ];
+```
+
+Every search, map and related-section result is checked against the caller's current `read` permission for that page, so namespaces closed with Lockdown or similar extensions stay hidden from visitors who cannot read them. Asking for the neighbours of a page the caller cannot read fails the same way as asking for a missing page. The `indexLag` count covers all configured namespaces and reveals no titles. Index only namespaces whose source may be sent to the embedding provider; a page's own read rights are not checked before its source is embedded.
 
 See [testing](tests/README.md) for local checks, the MediaWiki/MariaDB integration suite, and the disposable storage spike.

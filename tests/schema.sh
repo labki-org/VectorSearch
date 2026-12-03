@@ -84,13 +84,19 @@ $wgGroupPermissions['*']['read'] = false;
 $wgGroupPermissions['vectorsearchtest']['vectorsearch'] = true;
 $wgHooks['userCan'][] = static function ( $title, $user, $action, &$result ) {
     if ( $action === 'read' && $title->getDBkey() === 'VectorSearch_queue_fixture' &&
-        $user->getName() === 'ScopedReader'
+        ( $user->getName() === 'ScopedReader' || !$user->isRegistered() )
     ) {
         $result = false;
         return false;
     }
     return true;
 };
+// A public wiki: anonymous readers may search and see the map, with a per-IP rate limit.
+if ( file_exists( '/tmp/vectorsearch-public' ) ) {
+    $wgGroupPermissions['*']['read'] = true;
+    $wgGroupPermissions['*']['vectorsearch'] = true;
+    $wgRateLimits['vectorsearch']['ip'] = [ 4, 600 ];
+}
 PHP
     maintenance createAndPromote --custom-groups=vectorsearchtest ScopedReader disposable-scoped
     wiki sh -c 'apache2-foreground >/tmp/vectorsearch-http-server 2>&1 &'
@@ -152,6 +158,9 @@ PHP
     maintenance /vectorsearch/tests/ResourceModuleProbe.php
     maintenance /vectorsearch/tests/IndexJobProbe.php lag-cap
     wiki php /vectorsearch/tests/http-search.php lag-cap
+    wiki rm -f /tmp/vectorsearch-map-limit
+    wiki touch /tmp/vectorsearch-public
+    wiki php /vectorsearch/tests/http-search.php public
 else
     if result="$(maintenance update --quick 2>&1)"; then
         echo "The updater unexpectedly enabled VectorSearch on MariaDB 10.11." >&2

@@ -14,9 +14,6 @@ final class ApiVectorSearch extends ApiBase {
 	public function execute(): void {
 		$this->getMain()->setCacheMode( 'private' );
 		$authority = $this->getContext()->getAuthority();
-		if ( !$authority->isRegistered() ) {
-			$this->dieWithError( 'apierror-mustbeloggedin', 'mustbeloggedin' );
-		}
 		$this->checkUserRightsAny( 'read' );
 		$this->checkUserRightsAny( 'vectorsearch' );
 		if ( !$this->getConfig()->get( 'VectorSearchEnabled' ) ) {
