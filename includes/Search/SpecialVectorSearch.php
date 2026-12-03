@@ -15,7 +15,6 @@ final class SpecialVectorSearch extends SpecialPage {
 	}
 
 	public function execute( $subPage ): void {
-		$this->requireLogin();
 		$this->checkPermissions();
 		$this->setHeaders();
 		$output = $this->getOutput();

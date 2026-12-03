@@ -146,6 +146,26 @@ if ( $scenario === 'map' ) {
 	echo "VectorSearch map fixture passed.\n";
 	exit;
 }
+if ( $scenario === 'public' ) {
+	// Anonymous visitors on a wiki that grants them the search right.
+	expect( hasSearchForm( $curl ), 'An anonymous visitor could not use the granted search form.' );
+	expect( hasMap( $curl ), 'An anonymous visitor could not open the granted map.' );
+	$titles = mapTitles( requestApi( $curl, [ 'action' => 'vectorsearchmap', 'namespace' => '0' ] ) );
+	expect( in_array( 'VectorSearch untracked fixture', $titles, true ) &&
+		!in_array( 'VectorSearch queue fixture', $titles, true ),
+		'The anonymous map did not match the pages an anonymous visitor can read.' );
+	$found = array_column( requestApi( $curl, $query + [ 'limit' => 50 ], true )['vectorsearch']['results'] ?? [], 'title' );
+	expect( in_array( 'VectorSearch untracked fixture', $found, true ) &&
+		!in_array( 'VectorSearch queue fixture', $found, true ),
+		'Anonymous search failed or disclosed a page that anonymous visitors cannot read.' );
+	$limited = false;
+	for ( $attempt = 0; $attempt < 4 && !$limited; $attempt++ ) {
+		$limited = ( requestApi( $curl, $query, true )['error']['code'] ?? '' ) === 'ratelimited';
+	}
+	expect( $limited, 'Anonymous search ignored the per-IP rate limit.' );
+	echo "VectorSearch public access fixture passed.\n";
+	exit;
+}
 if ( $scenario === 'map-size' ) {
 	login( $curl, 'Admin', 'disposable-admin' );
 	$response = requestApi( $curl, [ 'action' => 'vectorsearchmap' ] );
