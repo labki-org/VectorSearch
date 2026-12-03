@@ -63,6 +63,7 @@ if [[ "$1" == supported ]]; then
     wiki sh -c 'cat >> LocalSettings.php' <<'PHP'
 $wgVectorSearchNamespaces = getenv( 'VECTORSEARCH_SKIP_FIXTURE_QUEUE' ) ? [] : [ NS_MAIN ];
 $wgVectorSearchIndexStructuredValues = file_exists( '/tmp/vectorsearch-structured-policy' );
+$wgVectorSearchMapMaxPages = file_exists( '/tmp/vectorsearch-map-limit' ) ? 1 : 500;
 $wgJobRunRate = 0;
 $wgHooks['MediaWikiServices'][] = static function ( \MediaWiki\MediaWikiServices $services ): void {
     $services->redefineService( 'VectorSearch.EmbeddingProvider', static function () {
@@ -131,6 +132,10 @@ PHP
     maintenance /vectorsearch/maintenance/ReconcileIndex.php --all --queue
     maintenance runJobs --type vectorSearchIndexPage --maxjobs 30
     wiki php /vectorsearch/tests/http-search.php lag-current
+    wiki php /vectorsearch/tests/http-search.php explore-neighbors
+    wiki php /vectorsearch/tests/http-search.php map
+    wiki touch /tmp/vectorsearch-map-limit
+    wiki php /vectorsearch/tests/http-search.php map-size
     # Automatic reconciliation recovers a change whose index job was never queued.
     wiki env VECTORSEARCH_SKIP_FIXTURE_QUEUE=1 php maintenance/run.php /vectorsearch/tests/IndexJobProbe.php stale
     unqueued="$(maintenance /vectorsearch/maintenance/ReconcileIndex.php --all)"

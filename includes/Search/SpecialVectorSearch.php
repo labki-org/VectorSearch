@@ -10,6 +10,10 @@ final class SpecialVectorSearch extends SpecialPage {
 		parent::__construct( 'VectorSearch', 'vectorsearch' );
 	}
 
+	protected function getGroupName(): string {
+		return 'labki';
+	}
+
 	public function execute( $subPage ): void {
 		$this->requireLogin();
 		$this->checkPermissions();
@@ -20,6 +24,16 @@ final class SpecialVectorSearch extends SpecialPage {
 			!$this->getConfig()->get( 'VectorSearchNamespaces' )
 		) {
 			$output->addWikiMsg( 'apierror-vectorsearch-disabled' );
+			return;
+		}
+
+		if ( $subPage === 'Map' ) {
+			$output->setPageTitle( $this->msg( 'vectorsearch-map-title' )->text() );
+			$output->addModules( 'ext.vectorsearch.map' );
+			$output->addHTML(
+				Html::element( 'div', [ 'id' => 'vectorsearch-map' ] ) .
+				Html::element( 'noscript', [], $this->msg( 'vectorsearch-map-noscript' )->text() )
+			);
 			return;
 		}
 
@@ -36,7 +50,10 @@ final class SpecialVectorSearch extends SpecialPage {
 			Html::closeElement( 'form' ) .
 			Html::element( 'p', [ 'id' => 'vectorsearch-status', 'role' => 'status' ] ) .
 			Html::element( 'ol', [ 'id' => 'vectorsearch-results' ] ) .
-			Html::element( 'noscript', [], $this->msg( 'vectorsearch-noscript' )->text() )
+			Html::element( 'noscript', [], $this->msg( 'vectorsearch-noscript' )->text() ) .
+			Html::rawElement( 'p', [], Html::element( 'a', [
+				'href' => $this->getPageTitle( 'Map' )->getLocalURL(),
+			], $this->msg( 'vectorsearch-map-open-link' )->text() ) )
 		);
 	}
 }

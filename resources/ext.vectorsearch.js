@@ -22,7 +22,7 @@
 		results.replaceChildren();
 		status.textContent = mw.msg( 'vectorsearch-loading' );
 		try {
-			const response = await api.post( { action: 'vectorsearch', query, formatversion: 2 } );
+			const response = await api.post( { action: 'vectorsearch', query, explore: true, formatversion: 2 } );
 			const hits = response.vectorsearch.results;
 			for ( const hit of hits ) {
 				const item = document.createElement( 'li' );
@@ -33,6 +33,14 @@
 				if ( hit.section ) {
 					item.append( ' · ', hit.section );
 				}
+				const explore = document.createElement( 'a' );
+				explore.href = mw.util.getUrl( 'Special:VectorSearch/Map', {
+					pageid: hit.pageid,
+					revid: hit.revid,
+					chunk: hit.chunk
+				} );
+				explore.textContent = mw.msg( 'vectorsearch-map-link' );
+				item.append( ' · ', explore );
 				const excerpt = document.createElement( 'p' );
 				excerpt.textContent = hit.excerpt;
 				item.append( excerpt );

@@ -42,6 +42,10 @@ final class VectorSearchStoreProbe extends Maintenance {
 		$this->same( false, $store->replaceChunks( $retry, [ $replacement ], $key ), 'second pending job cannot publish' );
 		$this->same( [ [ 0, 'Heading / Café', $originalText ], [ 1, 'Second heading', 'Duplicate hash' ] ],
 			$this->readChunks( $db, $fixtureId ), 'chunk order and quoted text round trip' );
+		$expected = [ $fixtureId => [ 200, 0, 'Original_title' ] ];
+		$groups = iterator_to_array( $store->getPublishedChunkGroups( $expected, $key ) );
+		$this->same( [ $fixtureId ], array_keys( $groups ), 'current publication supplies map vectors' );
+		$this->same( 2, count( $groups[$fixtureId] ), 'map vectors retain both current chunks' );
 		$published = $store->markDesired( $fixtureId, 200, 0, 'Original_title' );
 		$this->same( [ $first->generation, 200, $key ],
 			[ $published->generation, $published->indexedRevision, $published->embeddingKey ],
@@ -69,6 +73,15 @@ final class VectorSearchStoreProbe extends Maintenance {
 		$this->same( [ [ 0, '', 'Replacement' ] ], $this->readChunks( $db, $fixtureId ), 'replacement removes old ordinals' );
 		$this->same( $nextKey, $store->getState( $fixtureId )->embeddingKey, 'replacement publishes its embedding key' );
 
+		$this->same( [], iterator_to_array( $store->getPublishedChunkGroups( $expected, $nextKey ) ),
+			'map rejects a same-revision publication under a moved title' );
+		$beforeEdit = [ $fixtureId => [ 200, 3000, 'Renamed_title' ] ];
+		$edited = $store->markDesired( $fixtureId, 201, 3000, 'Renamed_title' );
+		$this->same( true, $store->replaceChunks( $edited, [ $replacement ], $nextKey ),
+			'publish a newer map revision' );
+		$this->same( [], iterator_to_array( $store->getPublishedChunkGroups( $beforeEdit, $nextKey ) ),
+			'map rejects vectors published after the selected revision' );
+
 		$oldTombstone = $store->markDesired( $fixtureId, null, 3000, 'Renamed_title' );
 		$restored = $store->markDesired( $fixtureId, 201, 3000, 'Renamed_title' );
 		$this->same( false, $store->purge( $oldTombstone ), 'old tombstone cannot purge a restored page' );
@@ -77,6 +90,9 @@ final class VectorSearchStoreProbe extends Maintenance {
 		$this->same( [], $this->readChunks( $db, $fixtureId ), 'empty replacement removes old chunks' );
 		$this->same( [ 201, $key ],
 			[ $store->getState( $fixtureId )->indexedRevision, $store->getState( $fixtureId )->embeddingKey ], 'empty page metadata' );
+
+		$this->same( [], $store->findPublishedPages( $key, [ 3000 ], 10 ),
+			'pages with no chunks do not count toward the map' );
 
 		$deleteOther = $store->markDesired( $otherId, null, 0, 'Other_title' );
 		$this->same( true, $store->purge( $deleteOther ), 'current tombstone purges' );
