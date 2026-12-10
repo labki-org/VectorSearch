@@ -49,7 +49,8 @@ function mapTitles( array $response ): array {
 	$pages = $response['vectorsearchmap']['pages'] ?? null;
 	expect( is_array( $pages ), 'The map request failed: ' . json_encode( $response ) );
 	foreach ( $pages as $i => $page ) {
-		expect( is_finite( (float)$page['x'] ) && is_finite( (float)$page['y'] ), 'A map position was not finite.' );
+		expect( is_finite( (float)$page['x'] ) && is_finite( (float)$page['y'] ) && is_finite( (float)$page['z'] ),
+			'A map position was not finite.' );
 		foreach ( $page['neighbors'] as [ $j, $distance ] ) {
 			expect( is_int( $j ) && $j !== $i && isset( $pages[$j] ) && is_numeric( $distance ),
 				'A map neighbour did not refer to another page on the map.' );

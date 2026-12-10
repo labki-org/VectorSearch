@@ -6,7 +6,8 @@ namespace MediaWiki\Extension\VectorSearch\Search;
 
 /**
  * Turn page embeddings into the data the semantic map needs: each page's nearest pages by
- * cosine distance between page vectors, and a 2D starting position from principal components.
+ * cosine distance between page vectors, and a 3D starting position from principal components
+ * (the 2D map uses the first two).
  * The result depends only on its input, so the same index always gives the same map.
  */
 final class MapBuilder {
@@ -15,7 +16,7 @@ final class MapBuilder {
 
 	/**
 	 * @param list<list<float>> $vectors Normalized page embeddings, in page order.
-	 * @return list<array{x:float,y:float,neighbors:list<array{0:int,1:float}>}> One entry per page,
+	 * @return list<array{x:float,y:float,z:float,neighbors:list<array{0:int,1:float}>}> One entry per page,
 	 *   in input order. Neighbours are page indexes with cosine distance, nearest first.
 	 */
 	public function build( array $vectors ): array {
@@ -24,7 +25,7 @@ final class MapBuilder {
 			return [];
 		}
 		$similarity = self::similarities( $vectors );
-		[ $xs, $ys ] = self::project( $vectors, $similarity );
+		[ $xs, $ys, $zs ] = self::project( $vectors, $similarity );
 		$pages = [];
 		for ( $i = 0; $i < $count; $i++ ) {
 			$row = $similarity[$i];
@@ -35,7 +36,12 @@ final class MapBuilder {
 			foreach ( array_slice( $row, 0, $this->neighbors, true ) as $j => $value ) {
 				$nearest[] = [ $j, round( max( 0.0, 1.0 - $value ), 6 ) ];
 			}
-			$pages[] = [ 'x' => round( $xs[$i], 6 ), 'y' => round( $ys[$i], 6 ), 'neighbors' => $nearest ];
+			$pages[] = [
+				'x' => round( $xs[$i], 6 ),
+				'y' => round( $ys[$i], 6 ),
+				'z' => round( $zs[$i], 6 ),
+				'neighbors' => $nearest,
+			];
 		}
 		return $pages;
 	}
@@ -96,12 +102,12 @@ final class MapBuilder {
 	}
 
 	/**
-	 * Project centred vectors onto their first two principal components by power iteration
+	 * Project centred vectors onto their first three principal components by power iteration
 	 * on the Gram matrix, which is small when there are fewer pages than dimensions.
 	 * @param list<list<float>> $vectors
 	 * @param array<int,array<int,float>>|null $dots Pairwise dot products of the vectors, if
 	 *   already known; the diagonal is not used.
-	 * @return array{0:list<float>,1:list<float>}
+	 * @return array{0:list<float>,1:list<float>,2:list<float>}
 	 */
 	public static function project( array $vectors, ?array $dots = null ): array {
 		$count = count( $vectors );
@@ -153,7 +159,7 @@ final class MapBuilder {
 			$gram[] = $row;
 		}
 		$axes = [];
-		for ( $component = 0; $component < 2; $component++ ) {
+		for ( $component = 0; $component < 3; $component++ ) {
 			// A fixed, non-constant start vector keeps the result deterministic.
 			$v = [];
 			for ( $i = 0; $i < $count; $i++ ) {
@@ -209,7 +215,7 @@ final class MapBuilder {
 			$scale = $sign * sqrt( $eigenvalue );
 			$coordinates[] = array_map( static fn ( float $value ): float => $value * $scale, $v );
 		}
-		return [ $coordinates[0], $coordinates[1] ];
+		return [ $coordinates[0], $coordinates[1], $coordinates[2] ];
 	}
 
 	/**

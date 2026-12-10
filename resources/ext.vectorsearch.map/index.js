@@ -2,6 +2,8 @@
  * Special:VectorSearch/Map: every indexed page as a dot, laid out from its nearest pages.
  * Selecting a page, searching, or arriving from a search result highlights the matching
  * pages in place. Highlights use the server's cosine distances, never closeness on screen.
+ * The map can also be laid out and drawn in three dimensions, which gives the layout more
+ * room but needs turning to read; `?view=3d` opens it that way.
  */
 ( function () {
 	'use strict';
@@ -23,6 +25,12 @@
 	const SHAPES = [ 'circle', 'square', 'triangle', 'diamond' ];
 	const MARKERS = HUES * SHAPES.length * 2;
 	const SVG = 'http://www.w3.org/2000/svg';
+	// In three dimensions: how fast the map turns on its own, in radians per frame (it stops
+	// after one turn, so labels come back), and how far the eye is from the centre, in
+	// multiples of the map's radius.
+	const SPIN = 0.005;
+	const EYE = 3;
+	const reducedMotion = window.matchMedia( '(prefers-reduced-motion: reduce)' );
 
 	function element( tag, className, text ) {
 		const node = document.createElement( tag );
@@ -89,10 +97,17 @@
 		controls.children[ i ].title = mw.msg( 'vectorsearch-map-' + key );
 		controls.children[ i ].setAttribute( 'aria-label', mw.msg( 'vectorsearch-map-' + key ) );
 	} );
+	// Switches between the flat and the three-dimensional map. It names the view it opens.
+	const dimension = button( 'btn btn-light vs-map-dimension', '', () => setDeep( !deep, true ) );
+	dimension.disabled = true;
+	controls.append( dimension );
+	// How to move the map, shown while it is three-dimensional.
+	const hint = element( 'p', 'vs-map-hint', mw.msg( 'vectorsearch-map-3d-hint' ) );
+	hint.hidden = true;
 	// Shown in the middle of the map while it loads, or when it cannot be drawn.
 	const note = element( 'p', 'vs-map-note', mw.msg( 'vectorsearch-map-loading' ) );
 	note.setAttribute( 'role', 'status' );
-	stage.append( canvas, note, tooltip, controls );
+	stage.append( canvas, note, tooltip, controls, hint );
 	// The side panel: what is selected, then the categories, which double as the legend.
 	const panel = element( 'aside', 'vs-map-panel' );
 	const details = element( 'div', 'vs-map-details' );
@@ -124,6 +139,8 @@
 	let edges = [];
 	let byPageId = new Map();
 	let simulation = null;
+	// The pointer drag in progress, if any.
+	let drag = null;
 	let view = { scale: 1, x: 0, y: 0 };
 	// Until the user pans or zooms, the view follows the layout as it settles, fitted to
 	// the highlighted pages or, with none, to the whole map.
@@ -137,6 +154,18 @@
 	let colors = {};
 	// For each page, the set of map pages it links to; null until wiki links have loaded.
 	let linksOut = null;
+	// Three dimensions: the camera's turn about the vertical axis and tilt, the point it turns
+	// around (the framed pages' centre), and whether it is turning on its own.
+	let deep = new URLSearchParams( location.search ).get( 'view' ) === '3d';
+	let yaw = 0.6, pitch = 0.3;
+	let pivot = [ 0, 0, 0 ];
+	let spinning = false;
+	let spun = 0;
+	// Each page projected for the current camera: plane coordinates before pan and zoom, depth
+	// (larger is farther) and perspective scale. In two dimensions these are the layout itself.
+	let px = new Float64Array( 0 ), py = new Float64Array( 0 );
+	let depth = new Float64Array( 0 ), persp = new Float64Array( 0 );
+	let extent = 1;
 
 	function readColors() {
 		const style = getComputedStyle( root );
@@ -288,15 +317,65 @@
 	}
 
 	// Geometry.
+	function project() {
+		const n = nodes.length;
+		if ( px.length !== n ) {
+			px = new Float64Array( n );
+			py = new Float64Array( n );
+			depth = new Float64Array( n );
+			persp = new Float64Array( n );
+		}
+		if ( !deep ) {
+			px.set( simulation.x );
+			py.set( simulation.y );
+			depth.fill( 0 );
+			persp.fill( 1 );
+			return;
+		}
+		// The eye stays the same distance from the pivot whatever the rotation, so turning
+		// the map does not zoom it.
+		let meanX = 0, meanY = 0, meanZ = 0;
+		for ( let i = 0; i < n; i++ ) {
+			meanX += simulation.x[ i ] / n;
+			meanY += simulation.y[ i ] / n;
+			meanZ += simulation.z[ i ] / n;
+		}
+		extent = 1;
+		for ( let i = 0; i < n; i++ ) {
+			extent = Math.max( extent, Math.hypot( simulation.x[ i ] - meanX,
+				simulation.y[ i ] - meanY, simulation.z[ i ] - meanZ ) );
+		}
+		const eye = EYE * extent;
+		const cy = Math.cos( yaw ), sy = Math.sin( yaw ), cp = Math.cos( pitch ), sp = Math.sin( pitch );
+		for ( let i = 0; i < n; i++ ) {
+			const dx = simulation.x[ i ] - pivot[ 0 ];
+			const dy = simulation.y[ i ] - pivot[ 1 ];
+			const dz = simulation.z[ i ] - pivot[ 2 ];
+			const x1 = dx * cy + dz * sy, z1 = -dx * sy + dz * cy;
+			const y2 = dy * cp - z1 * sp, z2 = dy * sp + z1 * cp;
+			persp[ i ] = eye / Math.max( eye + z2, eye * 0.2 );
+			px[ i ] = x1 * persp[ i ];
+			py[ i ] = y2 * persp[ i ];
+			depth[ i ] = z2;
+		}
+	}
+
 	function toScreen( i ) {
-		return [ simulation.x[ i ] * view.scale + view.x, simulation.y[ i ] * view.scale + view.y ];
+		return [ px[ i ] * view.scale + view.x, py[ i ] * view.scale + view.y ];
+	}
+
+	// Farther pages fade, so the front of the map reads first.
+	function fade( i ) {
+		return deep ? Math.max( 0.3, Math.min( 1, 0.65 - 0.45 * depth[ i ] / extent ) ) : 1;
 	}
 
 	// Dot area grows with the number of pages that count this page among their closest,
 	// which marks the pages a topic gathers around.
-	function radius( node ) {
+	// With an index, the size on screen, which perspective scales in three dimensions.
+	function radius( node, i ) {
 		// Hollow markers need a little more room to read as their shape.
-		return Math.min( 13, ( isHollow( node ) ? 5 : 4 ) * Math.sqrt( 1 + node.closeness / 3 ) );
+		const base = Math.min( 13, ( isHollow( node ) ? 5 : 4 ) * Math.sqrt( 1 + node.closeness / 3 ) );
+		return i === undefined ? base : base * persp[ i ];
 	}
 
 	// Draw a marker with the same area as a circle of radius r.
@@ -335,14 +414,32 @@
 
 	function viewFor( indexes ) {
 		const list = indexes && indexes.length ? indexes : nodes.map( ( _, i ) => i );
+		const width = canvas.clientWidth, height = canvas.clientHeight, pad = 40;
+		if ( deep ) {
+			// Frame a sphere around the pivot, so the frame holds while the map turns. The
+			// whole map is framed to hold most pages, so a few outlying ones do not shrink it;
+			// highlighted pages all fit.
+			const reaches = list.map( ( i ) => Math.hypot( simulation.x[ i ] - pivot[ 0 ],
+				simulation.y[ i ] - pivot[ 1 ], simulation.z[ i ] - pivot[ 2 ] ) ).sort( ( a, b ) => a - b );
+			const reach = Math.max( 1, list.length < nodes.length ? reaches[ reaches.length - 1 ] :
+				reaches[ Math.floor( 0.95 * ( reaches.length - 1 ) ) ] );
+			const eye = EYE * extent;
+			const scale = Math.min(
+				// A page at the edge of the view lies beside the pivot, where perspective
+				// enlarges it by at most eye / sqrt( eye² − reach² ).
+				( Math.min( width, height ) / 2 - pad ) /
+					( reach * eye / Math.sqrt( Math.max( eye * eye - reach * reach, eye * eye * 0.04 ) ) ),
+				list.length < nodes.length ? 4 : Infinity
+			);
+			return { scale, x: width / 2, y: height / 2 };
+		}
 		let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
 		for ( const i of list ) {
-			minX = Math.min( minX, simulation.x[ i ] );
-			maxX = Math.max( maxX, simulation.x[ i ] );
-			minY = Math.min( minY, simulation.y[ i ] );
-			maxY = Math.max( maxY, simulation.y[ i ] );
+			minX = Math.min( minX, px[ i ] );
+			maxX = Math.max( maxX, px[ i ] );
+			minY = Math.min( minY, py[ i ] );
+			maxY = Math.max( maxY, py[ i ] );
 		}
-		const width = canvas.clientWidth, height = canvas.clientHeight, pad = 40;
 		const scale = Math.min(
 			( width - 2 * pad ) / Math.max( maxX - minX, 1 ),
 			( height - 2 * pad ) / Math.max( maxY - minY, 1 ),
@@ -359,6 +456,17 @@
 		if ( !nodes.length ) {
 			return;
 		}
+		if ( deep ) {
+			// Turn around the framed pages, so they stay in view while the map turns.
+			const list = indexes && indexes.length ? indexes : nodes.map( ( _, i ) => i );
+			pivot = [ 0, 0, 0 ];
+			for ( const i of list ) {
+				pivot[ 0 ] += simulation.x[ i ] / list.length;
+				pivot[ 1 ] += simulation.y[ i ] / list.length;
+				pivot[ 2 ] += simulation.z[ i ] / list.length;
+			}
+		}
+		project();
 		baseScale = viewFor( null ).scale;
 		view = viewFor( indexes );
 		draw();
@@ -372,14 +480,17 @@
 		draw();
 	}
 
-	function nodeAt( px, py ) {
-		let best = -1, bestDistance = Infinity;
+	// The page under the pointer: the nearest one on screen, or in three dimensions the
+	// frontmost of those under it.
+	function nodeAt( pointerX, pointerY ) {
+		let best = -1, bestScore = Infinity;
 		nodes.forEach( ( node, i ) => {
 			const [ x, y ] = toScreen( i );
-			const d = Math.hypot( x - px, y - py );
-			if ( d < Math.max( 10, radius( node ) + 4 ) && d < bestDistance ) {
+			const d = Math.hypot( x - pointerX, y - pointerY );
+			const score = deep ? depth[ i ] : d;
+			if ( d < Math.max( 10, radius( node, i ) + 4 ) && score < bestScore ) {
 				best = i;
-				bestDistance = d;
+				bestScore = score;
 			}
 		} );
 		return best;
@@ -399,13 +510,15 @@
 		const context = canvas.getContext( '2d' );
 		context.setTransform( ratio, 0, 0, ratio, 0, 0 );
 		context.clearRect( 0, 0, width, height );
+		project();
 		const active = selection !== null;
 		const lit = ( i ) => !active || i === selection.focus || selection.ranks.has( i );
 
 		for ( const edge of edges ) {
 			const strong = active && lit( edge.source ) && lit( edge.target );
 			context.strokeStyle = strong ? colors.strong : colors.edge;
-			context.globalAlpha = active && !strong ? 0.25 : 1;
+			context.globalAlpha = ( active && !strong ? 0.25 : 1 ) *
+				( strong ? 1 : Math.min( fade( edge.source ), fade( edge.target ) ) );
 			// Line width follows similarity.
 			context.lineWidth = 0.5 + 1.6 * edge.weight;
 			setLineStyle( context, edge.source, edge.target );
@@ -434,10 +547,17 @@
 		}
 
 		context.setLineDash( [] );
-		nodes.forEach( ( node, i ) => {
+		// Far pages first, so near ones are drawn over them.
+		const order = nodes.map( ( _, i ) => i );
+		if ( deep ) {
+			order.sort( ( a, b ) => depth[ b ] - depth[ a ] || a - b );
+		}
+		for ( const i of order ) {
+			const node = nodes[ i ];
 			const [ x, y ] = toScreen( i );
-			context.globalAlpha = lit( i ) ? 1 : 0.18;
-			marker( context, shapeOf( node ), x, y, radius( node ) );
+			// Highlighted pages stay solid at any depth.
+			context.globalAlpha = lit( i ) ? ( active ? 1 : fade( i ) ) : 0.18 * fade( i );
+			marker( context, shapeOf( node ), x, y, radius( node, i ) );
 			if ( isHollow( node ) ) {
 				// Hollow: an outline in the category colour around a surface-coloured centre.
 				context.fillStyle = colors.surface;
@@ -454,13 +574,13 @@
 			}
 			if ( active && ( i === selection.focus || selection.ranks.has( i ) ) ) {
 				context.beginPath();
-				context.arc( x, y, radius( node ) * ( shapeOf( node ) === 'triangle' ? 1.3 : 1.1 ) +
+				context.arc( x, y, radius( node, i ) * ( shapeOf( node ) === 'triangle' ? 1.3 : 1.1 ) +
 					( i === selection.focus ? 5 : 3 ), 0, 2 * Math.PI );
 				context.lineWidth = i === selection.focus ? 2.5 : 1.5;
 				context.strokeStyle = colors.text;
 				context.stroke();
 			}
-		} );
+		}
 
 		drawLabels( context, lit, active );
 	}
@@ -482,11 +602,16 @@
 			}
 			return i === hover ? 2 : ( lit( i ) ? 1 : 0 );
 		};
+		// In three dimensions, pages at the front of the map win ties for a label.
+		const weight = ( i ) => nodes[ i ].closeness * persp[ i ];
 		const order = nodes.map( ( _, i ) => i ).filter( ( i ) => priority( i ) > 0 )
-			.sort( ( a, b ) => priority( b ) - priority( a ) || nodes[ b ].closeness - nodes[ a ].closeness || a - b );
+			.sort( ( a, b ) => priority( b ) - priority( a ) || weight( b ) - weight( a ) || a - b );
 		const placed = [];
 		const width = canvas.clientWidth, height = canvas.clientHeight;
-		const limit = Math.max( 8, Math.round( 8 * view.scale / baseScale ) );
+		// While the map turns, labels of other pages would come and go every frame, so only
+		// the selection and the page under the pointer keep theirs.
+		const turning = deep && ( spinning || ( drag !== null && drag.orbit && drag.moved ) );
+		const limit = turning ? 0 : Math.max( 8, Math.round( 8 * view.scale / baseScale ) );
 		let general = 0;
 		for ( const i of order ) {
 			const important = priority( i ) >= 2;
@@ -499,11 +624,12 @@
 			}
 			const label = shortLabel( nodes[ i ].title );
 			const labelWidth = context.measureText( label ).width;
+			const r = radius( nodes[ i ], i );
 			const box = {
 				left: x - labelWidth / 2 - 2,
 				right: x + labelWidth / 2 + 2,
-				top: y - radius( nodes[ i ] ) - 20,
-				bottom: y - radius( nodes[ i ] ) - 3
+				top: y - r - 20,
+				bottom: y - r - 3
 			};
 			const overlaps = placed.some( ( other ) => box.left < other.right && box.right > other.left &&
 				box.top < other.bottom && box.bottom > other.top );
@@ -516,9 +642,9 @@
 			}
 			context.lineWidth = 3;
 			context.strokeStyle = colors.surface;
-			context.strokeText( label, x, y - radius( nodes[ i ] ) - 6 );
+			context.strokeText( label, x, y - r - 6 );
 			context.fillStyle = colors.text;
-			context.fillText( label, x, y - radius( nodes[ i ] ) - 6 );
+			context.fillText( label, x, y - r - 6 );
 		}
 	}
 
@@ -738,10 +864,14 @@
 		}
 	}
 
-	// Pointer input: drag to pan, wheel to zoom, click a dot to select it.
-	let drag = null;
+	// Pointer input: drag to pan (in three dimensions, drag to turn and shift-drag to pan),
+	// wheel to zoom, click a dot to select it. Any of these stops the map turning on its own.
 	canvas.addEventListener( 'pointerdown', ( event ) => {
-		drag = { x: event.offsetX, y: event.offsetY, viewX: view.x, viewY: view.y, moved: false };
+		spinning = false;
+		drag = {
+			x: event.offsetX, y: event.offsetY, viewX: view.x, viewY: view.y, yaw, pitch,
+			orbit: deep && !event.shiftKey, moved: false
+		};
 		canvas.setPointerCapture( event.pointerId );
 	} );
 	canvas.addEventListener( 'pointermove', ( event ) => {
@@ -749,9 +879,15 @@
 			const dx = event.offsetX - drag.x, dy = event.offsetY - drag.y;
 			if ( drag.moved || Math.hypot( dx, dy ) > 4 ) {
 				drag.moved = true;
-				userMoved = true;
-				view.x = drag.viewX + dx;
-				view.y = drag.viewY + dy;
+				if ( drag.orbit ) {
+					// Turning keeps the frame, so it does not count as moving the view.
+					yaw = drag.yaw + dx * 0.008;
+					pitch = Math.max( -1.4, Math.min( 1.4, drag.pitch + dy * 0.008 ) );
+				} else {
+					userMoved = true;
+					view.x = drag.viewX + dx;
+					view.y = drag.viewY + dy;
+				}
 				draw();
 			}
 			return;
@@ -786,7 +922,12 @@
 				setSelection( null, true );
 			}
 		}
+		const turned = drag !== null && drag.orbit && drag.moved;
 		drag = null;
+		if ( turned ) {
+			// Labels return once the map stops turning.
+			draw();
+		}
 	} );
 	canvas.addEventListener( 'pointerleave', () => {
 		hover = -1;
@@ -795,6 +936,7 @@
 	} );
 	canvas.addEventListener( 'wheel', ( event ) => {
 		event.preventDefault();
+		spinning = false;
 		zoomBy( Math.exp( -event.deltaY * 0.0015 ), event.offsetX, event.offsetY );
 	}, { passive: false } );
 	picker.addEventListener( 'change', () => {
@@ -812,7 +954,13 @@
 			search( query, true );
 		}
 	} );
-	window.addEventListener( 'popstate', applyUrl );
+	window.addEventListener( 'popstate', () => {
+		const wanted = new URLSearchParams( location.search ).get( 'view' ) === '3d';
+		if ( simulation && wanted !== deep ) {
+			setDeep( wanted, false );
+		}
+		applyUrl();
+	} );
 	new ResizeObserver( () => ( userMoved ? draw() : fit( fitTo ) ) ).observe( canvas );
 	// Follow theme changes from the operating system and from the skin's own setting.
 	const recolor = () => {
@@ -857,16 +1005,58 @@
 		draw();
 	}
 
+	// One animation loop runs while the layout settles or the map turns on its own.
+	// The loop waits until colours and the starting selection are known, as the map did
+	// before it could be three-dimensional.
+	let settling = false, looping = false, ready = false;
 	function animate() {
-		const running = simulation.step( 6 );
+		settling = settling && simulation.step( 6 );
+		if ( spinning ) {
+			yaw += SPIN;
+			spun += SPIN;
+			spinning = spun < 2 * Math.PI;
+		}
 		if ( userMoved ) {
 			draw();
 		} else {
 			fit( fitTo );
 		}
-		if ( running ) {
+		looping = settling || spinning;
+		if ( looping ) {
 			requestAnimationFrame( animate );
 		}
+	}
+
+	function startLoop() {
+		if ( ready && !looping ) {
+			looping = true;
+			requestAnimationFrame( animate );
+		}
+	}
+
+	// Switch between the flat and the three-dimensional map, laying it out again.
+	function setDeep( next, updateUrl ) {
+		deep = next;
+		spinning = deep && !reducedMotion.matches;
+		spun = 0;
+		dimension.textContent = mw.msg( deep ? 'vectorsearch-map-2d' : 'vectorsearch-map-3d' );
+		dimension.title = mw.msg( deep ? 'vectorsearch-map-view-2d' : 'vectorsearch-map-view-3d' );
+		dimension.setAttribute( 'aria-label', dimension.title );
+		hint.hidden = !deep;
+		root.classList.toggle( 'vs-map-deep', deep );
+		if ( updateUrl ) {
+			const url = new URL( location.href );
+			if ( deep ) {
+				url.searchParams.set( 'view', '3d' );
+			} else {
+				url.searchParams.delete( 'view' );
+			}
+			history.pushState( null, '', url );
+		}
+		userMoved = false;
+		simulation = createSimulation( nodes, edges, { dimensions: deep ? 3 : 2 } );
+		settling = true;
+		startLoop();
 	}
 
 	async function start() {
@@ -906,7 +1096,8 @@
 				nodes[ j ].closeness++;
 			}
 		}
-		simulation = createSimulation( nodes, edges );
+		setDeep( deep, false );
+		dimension.disabled = false;
 		status.textContent = nodes.length ? '' : mw.msg( 'vectorsearch-empty' );
 		try {
 			await loadCategories();
@@ -921,7 +1112,8 @@
 		picker.hidden = !nodes.length;
 		submit.disabled = false;
 		applyUrl();
-		requestAnimationFrame( animate );
+		ready = true;
+		startLoop();
 		loadLinks().catch( () => {} );
 	}
 

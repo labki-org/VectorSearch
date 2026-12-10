@@ -34,7 +34,8 @@ $builder = new MapBuilder( 3 );
 $map = $builder->build( $pages );
 checkMap( 'Every page has a map entry.', count( $map ) === 12 );
 foreach ( $map as $i => $entry ) {
-	checkMap( 'Coordinates are finite.', is_finite( $entry['x'] ) && is_finite( $entry['y'] ) );
+	checkMap( 'Coordinates are finite.',
+		is_finite( $entry['x'] ) && is_finite( $entry['y'] ) && is_finite( $entry['z'] ) );
 	checkMap( 'Each page lists the requested number of neighbours.', count( $entry['neighbors'] ) === 3 );
 	$previous = -1.0;
 	foreach ( $entry['neighbors'] as [ $j, $distance ] ) {
@@ -71,12 +72,22 @@ foreach ( $pages as $i => $a ) {
 		$dots[$i][$j] = array_sum( array_map( static fn ( float $x, float $y ): float => $x * $y, $a, $b ) );
 	}
 }
-[ $xsFromVectors, $ysFromVectors ] = MapBuilder::project( $pages );
-[ $xsFromDots, $ysFromDots ] = MapBuilder::project( $pages, $dots );
+$fromVectors = MapBuilder::project( $pages );
+$fromDots = MapBuilder::project( $pages, $dots );
 foreach ( $pages as $i => $unused ) {
-	checkMap( 'Known dot products give the same projection.',
-		abs( $xsFromVectors[$i] - $xsFromDots[$i] ) < 1e-9 && abs( $ysFromVectors[$i] - $ysFromDots[$i] ) < 1e-9 );
+	foreach ( [ 0, 1, 2 ] as $axis ) {
+		checkMap( 'Known dot products give the same projection.',
+			abs( $fromVectors[$axis][$i] - $fromDots[$axis][$i] ) < 1e-9 );
+	}
 }
+
+// The third axis is a separate principal component: orthogonal to the first two across pages,
+// and it carries no more spread than the second.
+$spread = static fn ( array $values ): float => array_sum( array_map( static fn ( float $v ): float => $v * $v, $values ) );
+$dot = static fn ( array $a, array $b ): float => array_sum( array_map( static fn ( float $x, float $y ): float => $x * $y, $a, $b ) );
+checkMap( 'The third axis is orthogonal to the first two.',
+	abs( $dot( $fromVectors[2], $fromVectors[0] ) ) < 1e-6 && abs( $dot( $fromVectors[2], $fromVectors[1] ) ) < 1e-6 );
+checkMap( 'The third axis spreads pages no more than the second.', $spread( $fromVectors[2] ) <= $spread( $fromVectors[1] ) + 1e-9 );
 checkMap( 'An empty index gives an empty map.', $builder->build( [] ) === [] );
 
 // Identical pages, as the integration fixture's embedding provider produces, have no
@@ -84,7 +95,8 @@ checkMap( 'An empty index gives an empty map.', $builder->build( [] ) === [] );
 $identical = array_fill( 0, 3, MapBuilder::pageVector( [ clusterVector( 0, 0 ) ] ) );
 $flat = $builder->build( $identical );
 foreach ( $flat as $i => $entry ) {
-	checkMap( 'Identical pages have finite coordinates.', is_finite( $entry['x'] ) && is_finite( $entry['y'] ) );
+	checkMap( 'Identical pages have finite coordinates.',
+		is_finite( $entry['x'] ) && is_finite( $entry['y'] ) && is_finite( $entry['z'] ) );
 	checkMap( 'Identical pages list each other at zero distance.', count( $entry['neighbors'] ) === 2 &&
 		abs( $entry['neighbors'][0][1] ) < 1e-6 );
 }
