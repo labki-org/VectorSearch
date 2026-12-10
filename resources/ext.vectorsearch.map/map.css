@@ -202,6 +202,20 @@ body:not( .skin-tweeki ):not( .skin-chameleon ) #vectorsearch-map .btn:disabled 
 	display: none;
 }
 
+.vs-map-hint {
+	position: absolute;
+	bottom: 0.5rem;
+	left: 0.75rem;
+	margin: 0;
+	color: var( --vs-map-muted );
+	font-size: 0.8125rem;
+	pointer-events: none;
+}
+
+.vs-map-hint[ hidden ] {
+	display: none;
+}
+
 .vs-map-tooltip {
 	position: absolute;
 	transform: translate( -50%, calc( -100% - 14px ) );

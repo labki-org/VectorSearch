@@ -12,7 +12,7 @@ use Wikimedia\Rdbms\DBError;
 
 /**
  * The semantic map: every current indexed page the viewer can read, with its nearest pages
- * and a 2D starting position. The browser lays the map out from these.
+ * and a 3D starting position. The browser lays the map out from these.
  */
 final class ApiVectorSearchMap extends ApiBase {
 	public function execute(): void {
@@ -56,7 +56,7 @@ final class ApiVectorSearchMap extends ApiBase {
 				], $pages ),
 			], JSON_THROW_ON_ERROR ) );
 			$nodes = $cache->getWithSetCallback(
-				$cache->makeKey( 'vectorsearch-map', 2, $fingerprint ),
+				$cache->makeKey( 'vectorsearch-map', 3, $fingerprint ),
 				WANObjectCache::TTL_DAY,
 				static function ( $oldValue, &$ttl, array &$setOpts ) use ( $engine, $pages ): ?array {
 					$map = $engine->map( $pages );
