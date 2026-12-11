@@ -48,3 +48,14 @@ if ( $structured[1]->embeddingInput !== $chunks[1]->embeddingInput || $structure
 }
 
 echo "Chunk input checks passed.\n";
+
+$categoryPlanner = new ChunkPlanner( new WikitextChunker( new \MediaWiki\Extension\VectorSearch\WikitextExtractor( true ) ) );
+$definition = "{{Category|has_description=An exchange format|has_display_template=Layout}}\n" .
+	"{{Property field/subobject|for_property=Encoding|is_required=false}}\n[[Category:Artifact]]";
+$chunks = $categoryPlanner->plan( 'Category:Format', $definition, $structuredKey, true );
+if ( count( $chunks ) !== 1 || !str_contains( $chunks[0]->text, 'Field: Encoding' ) ||
+	!str_contains( $chunks[0]->text, 'An exchange format' ) ||
+	!str_contains( $chunks[0]->text, 'Parent category: Artifact' ) || str_contains( $chunks[0]->text, 'Layout' )
+) {
+	throw new RuntimeException( 'Category descriptions, fields and parents should share a searchable definition.' );
+}
