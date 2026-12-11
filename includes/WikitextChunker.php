@@ -23,13 +23,14 @@ final class WikitextChunker {
 	public function chunk(
 		string $source,
 		int $maxChunkBytes = self::DEFAULT_CHUNK_BYTES,
-		int $maxChunks = self::DEFAULT_MAX_CHUNKS
+		int $maxChunks = self::DEFAULT_MAX_CHUNKS,
+		bool $category = false
 	): array {
 		if ( $maxChunkBytes < 4 || $maxChunks < 1 ) {
 			throw new InvalidArgumentException( 'Chunk limits must allow at least one UTF-8 code point and one chunk.' );
 		}
 
-		$prose = $this->extractor->extract( $source );
+		$prose = $this->extractor->extract( $source, $category );
 		$markRecords = $this->extractor->marksRecords();
 		$chunks = [];
 		$headings = [];

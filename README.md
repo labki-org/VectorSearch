@@ -72,3 +72,9 @@ $wgRateLimits['vectorsearch']['subnet'] = [ 120, 60 ];
 Every search, map and related-section result is checked against the caller's current `read` permission for that page, so namespaces closed with Lockdown or similar extensions stay hidden from visitors who cannot read them. Asking for the neighbours of a page the caller cannot read fails the same way as asking for a missing page. The `indexLag` count covers all configured namespaces and reveals no titles. Index only namespaces whose source may be sent to the embedding provider; a page's own read rights are not checked before its source is embedded.
 
 See [testing](tests/README.md) for local checks, the MediaWiki/MariaDB integration suite, and the disposable storage spike.
+
+### Searching schema definitions
+
+Sites using SemanticSchemas can include `NS_CATEGORY` in `$wgVectorSearchNamespaces` and enable structured values. Category descriptions, declared property names and parent category links then share a searchable passage. A definition with no instances or recognition examples is eligible. Submit a page-mode vector search with `namespace=14` to search categories alone. Edits enter the normal indexing queue.
+
+After upgrading to 0.6.0 with structured values enabled, run `ReconcileIndex.php --all --queue` and drain the job queue to rebuild the structured index.

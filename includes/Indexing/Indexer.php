@@ -41,7 +41,7 @@ final class Indexer {
 			return true;
 		}
 
-		$inputs = $this->planner->plan( $page->displayTitle, $page->text, $this->embeddingKey );
+		$inputs = $this->planner->plan( $page->displayTitle, $page->text, $this->embeddingKey, $page->namespace === NS_CATEGORY );
 		$hashes = array_values( array_unique( array_map( static fn ( ChunkInput $chunk ) => $chunk->hash, $inputs ) ) );
 		$vectors = $this->store->getReusableVectors( $pageId, $hashes );
 		$missing = [];

@@ -34,7 +34,7 @@ final class WikitextExtractor {
 		return $this->indexStructuredValues;
 	}
 
-	public function extract( string $source ): string {
+	public function extract( string $source, bool $category = false ): string {
 		if ( strlen( $source ) > self::MAX_SOURCE_BYTES || preg_match( '//u', $source ) !== 1 ) {
 			return '';
 		}
@@ -43,13 +43,13 @@ final class WikitextExtractor {
 			$source = strtr( $source, [ self::RECORD_OPEN => '', self::RECORD_CLOSE => '' ] );
 		}
 		$source = $this->stripHtml( $source );
-		$source = $this->stripContainers( $source );
+		$source = $this->stripContainers( $source, $category );
 
 		if ( preg_match( '/^\s*#redirect\s*\[\[/i', $source ) ) {
 			return '';
 		}
 
-		$source = $this->extractInternalLinks( $source );
+		$source = $this->extractInternalLinks( $source, $category );
 		$source = preg_replace_callback(
 			'~\[(?:https?://|//)[^\s\]]+(?:[^\S\r\n]+([^\]\r\n]*))?\]|\[(?:https?://|//)[^\r\n]*~i',
 			static fn ( array $match ): string => $match[1] ?? ' ',
@@ -118,7 +118,7 @@ final class WikitextExtractor {
 		return $result;
 	}
 
-	private function stripContainers( string $source ): string {
+	private function stripContainers( string $source, bool $category ): string {
 		$closers = [ '{{{' => '}}}', '{{' => '}}', '{|' => '|}' ];
 		$expected = [];
 		$position = 0;
@@ -160,6 +160,19 @@ final class WikitextExtractor {
 					$body = substr( $source, $templateStart, $offset - $templateStart );
 					$values = $this->extractTemplateValues( $body );
 					$record = $this->recordLabel( $body );
+					if ( $category && $record === 'Property field' ) {
+						// Keep each declared field in the definition it describes.
+						foreach ( $values as $value ) {
+							if ( str_starts_with( $value, 'for property: ' ) ) {
+								$result .= "\nField: " . substr( $value, 14 ) . "\n";
+							}
+						}
+						$values = [];
+					} elseif ( $category && strcasecmp( trim( explode( '|', $body, 2 )[0] ), 'Category' ) === 0 ) {
+						$values = array_filter( $values, static fn ( string $v ): bool =>
+							str_starts_with( $v, 'has description: ' ) || str_starts_with( $v, 'display label: ' )
+						);
+					}
 					if ( $values !== [] && $record !== null ) {
 						$result .= "\n" . self::RECORD_OPEN . $record . "\n" . implode( "\n", $values ) .
 							"\n" . self::RECORD_CLOSE . "\n";
@@ -363,7 +376,7 @@ final class WikitextExtractor {
 		}
 	}
 
-	private function extractInternalLinks( string $source ): string {
+	private function extractInternalLinks( string $source, bool $category ): string {
 		$result = '';
 		$position = 0;
 
@@ -400,7 +413,11 @@ final class WikitextExtractor {
 
 			// Namespaced and semantic links are omitted unless the structured policy allows a property value.
 			if ( str_contains( $decodedTarget, ':' ) ) {
-				if ( $this->indexStructuredValues &&
+				if ( $category && $this->indexStructuredValues &&
+					preg_match( '~^Category:([^:#\[\]{}<>\r\n]+)$~iD', $target, $parent )
+				) {
+					$result .= 'Parent category: ' . str_replace( '_', ' ', trim( $parent[1] ) );
+				} elseif ( $this->indexStructuredValues &&
 					preg_match( '~^([^:#\[\]{}<>]+)::\s*(\S.*)$~sD', $target, $property ) &&
 					!str_contains( html_entity_decode( $property[1], ENT_QUOTES | ENT_HTML5, 'UTF-8' ), ':' )
 				) {

@@ -7,7 +7,7 @@ use MediaWiki\Extension\VectorSearch\WikitextChunker;
 
 final class ChunkPlanner {
 	private const EXTRACTION_VERSION = 'wikitext-source-1';
-	private const STRUCTURED_EXTRACTION_VERSION = 'wikitext-source-structured-3';
+	private const STRUCTURED_EXTRACTION_VERSION = 'wikitext-source-structured-4';
 
 	public function __construct( private readonly WikitextChunker $chunker ) {
 	}
@@ -22,9 +22,9 @@ final class ChunkPlanner {
 	}
 
 	/** @return list<ChunkInput> */
-	public function plan( string $title, string $source, string $embeddingKey ): array {
+	public function plan( string $title, string $source, string $embeddingKey, bool $category = false ): array {
 		$chunks = [];
-		foreach ( $this->chunker->chunk( $source ) as $chunk ) {
+		foreach ( $this->chunker->chunk( $source, category: $category ) as $chunk ) {
 			$section = implode( ' > ', $chunk['section'] );
 			$input = $section === ''
 				? "$title\n\n" . $chunk['text']
