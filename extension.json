@@ -133,7 +133,8 @@
       "dependencies": [
         "mediawiki.api",
         "mediawiki.util",
-        "mediawiki.jqueryMsg"
+        "mediawiki.jqueryMsg",
+        "mediawiki.Title"
       ],
       "messages": [
         "vectorsearch-loading",
@@ -173,6 +174,12 @@
         "vectorsearch-map-key-width",
         "vectorsearch-map-key-linked",
         "vectorsearch-map-key-unlinked",
+        "vectorsearch-map-key-relation",
+        "vectorsearch-map-relations",
+        "vectorsearch-map-relation-out",
+        "vectorsearch-map-relation-in",
+        "vectorsearch-map-relation-more",
+        "vectorsearch-map-nearest-too",
         "vectorsearch-map-closeness",
         "vectorsearch-map-link-both",
         "vectorsearch-map-link-out",

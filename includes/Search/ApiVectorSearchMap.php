@@ -60,10 +60,6 @@ final class ApiVectorSearchMap extends ApiBase {
 		} catch ( DBError | InvalidArgumentException ) {
 			$this->dieWithError( 'apierror-vectorsearch-storage', 'vectorsearch-storage' );
 		}
-		foreach ( $nodes as &$node ) {
-			unset( $node['namespace'], $node['dbkey'] );
-		}
-		unset( $node );
 		$result = $this->getResult();
 		ApiResult::setIndexedTagNameRecursive( $nodes, 'v' );
 		$result->setIndexedTagName( $nodes, 'page' );
