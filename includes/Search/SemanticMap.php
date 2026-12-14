@@ -16,6 +16,8 @@ use Wikimedia\ObjectCache\BagOStuff;
  */
 final class SemanticMap {
 	private const VERSION = 2;
+	/** Fewest seconds between builds that index jobs queue. */
+	private const MIN_INTERVAL = 60;
 
 	/** @param list<int> $namespaces The configured namespaces, all of which the map covers. */
 	public function __construct(
@@ -66,11 +68,18 @@ final class SemanticMap {
 
 	/**
 	 * After the index changes, queue a build if a map has been stored and is now behind.
-	 * A wiki whose map nobody has opened builds none.
+	 * A wiki whose map nobody has opened builds none. Builds are spaced at least ten times
+	 * their own duration apart (and a minute), so a bulk reindex does not rebuild the map
+	 * after every page; a viewer of a map that is behind still queues one.
 	 */
 	public function refresh(): void {
-		$signature = $this->stash->get( $this->key( 'signature' ) );
-		if ( is_string( $signature ) && $signature !== $this->signature() ) {
+		$built = $this->stash->get( $this->key( 'built' ) );
+		if ( !is_array( $built ) ||
+			time() - $built['at'] < max( self::MIN_INTERVAL, (int)ceil( 10 * $built['seconds'] ) )
+		) {
+			return;
+		}
+		if ( $built['signature'] !== $this->signature() ) {
 			$this->queueBuild();
 		}
 	}
@@ -84,16 +93,18 @@ final class SemanticMap {
 		if ( ( $this->getStored()['signature'] ?? null ) === $signature ) {
 			return true;
 		}
+		$start = microtime( true );
 		$listed = $this->engine->mapPages( $this->namespaces, null, static fn (): bool => true );
-		return $this->store( $signature, $this->engine->map( $listed['pages'] ) );
+		return $this->store( $signature, $this->engine->map( $listed['pages'] ), microtime( true ) - $start );
 	}
 
 	/**
 	 * Store a map of every indexed page, built from the index as $signature describes.
 	 * @param list<array> $pages From SearchEngine::map().
+	 * @param float $seconds How long the build took.
 	 * @return bool Whether it was stored.
 	 */
-	public function store( string $signature, array $pages ): bool {
+	public function store( string $signature, array $pages, float $seconds ): bool {
 		$value = gzcompress( json_encode( [ 'signature' => $signature, 'pages' => $pages ], JSON_THROW_ON_ERROR ) );
 		if ( !$this->stash->set( $this->key( 'pages' ), $value, BagOStuff::TTL_MONTH ) ) {
 			LoggerFactory::getInstance( 'VectorSearch' )->warning(
@@ -102,7 +113,8 @@ final class SemanticMap {
 			return false;
 		}
 		// Kept apart so that index jobs can tell whether the map is behind without reading it.
-		return $this->stash->set( $this->key( 'signature' ), $signature, BagOStuff::TTL_MONTH );
+		return $this->stash->set( $this->key( 'built' ),
+			[ 'signature' => $signature, 'at' => time(), 'seconds' => $seconds ], BagOStuff::TTL_MONTH );
 	}
 
 	/**

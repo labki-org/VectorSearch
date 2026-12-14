@@ -170,8 +170,9 @@ PHP
     maintenance runJobs --type vectorSearchMapBuild --maxjobs 5
     maintenance /vectorsearch/tests/IndexJobProbe.php edit
     maintenance runJobs --type vectorSearchIndexPage --maxjobs 10
-    # Publishing the edit queued the rebuild; views while it waits add none.
-    maintenance showJobs --type vectorSearchMapBuild | grep -Fx 1
+    # An index job just after a build queues no rebuild, so a bulk reindex does not
+    # rebuild after every page. A view of the map that is behind queues one; more add none.
+    maintenance showJobs --type vectorSearchMapBuild | grep -Fx 0
     wiki php /vectorsearch/tests/http-search.php map-stale
     wiki php /vectorsearch/tests/http-search.php map-stale
     maintenance showJobs --type vectorSearchMapBuild | grep -Fx 1
@@ -180,6 +181,7 @@ PHP
     # A page deleted after the build leaves the stored map at once.
     wiki sh -c 'printf "%s\n" "Single fixture page" | php maintenance/run.php edit --summary fixture "VectorSearch doomed fixture"'
     maintenance runJobs --type vectorSearchIndexPage --maxjobs 10
+    wiki php /vectorsearch/tests/http-search.php map-stale
     maintenance runJobs --type vectorSearchMapBuild --maxjobs 1
     wiki php /vectorsearch/tests/http-search.php map-doomed
     wiki sh -c 'printf "%s\n" "VectorSearch doomed fixture" | php maintenance/run.php deleteBatch'

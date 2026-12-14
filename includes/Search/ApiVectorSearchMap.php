@@ -96,8 +96,9 @@ final class ApiVectorSearchMap extends ApiBase {
 		}
 		$pages = $listed['pages'];
 		if ( $first && $listed['complete'] ) {
+			$start = microtime( true );
 			$nodes = $engine->map( $pages );
-			$maps->store( $signature, $nodes );
+			$maps->store( $signature, $nodes, microtime( true ) - $start );
 			return $nodes;
 		}
 		// The map depends only on these pages, so viewers who can read the same set share it.
