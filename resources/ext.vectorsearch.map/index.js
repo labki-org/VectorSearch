@@ -119,7 +119,8 @@
 		[ 'vs-map-key-size', 'vectorsearch-map-key-size' ],
 		[ 'vs-map-key-width', 'vectorsearch-map-key-width' ],
 		[ 'vs-map-key-linked', 'vectorsearch-map-key-linked' ],
-		[ 'vs-map-key-unlinked', 'vectorsearch-map-key-unlinked' ]
+		[ 'vs-map-key-unlinked', 'vectorsearch-map-key-unlinked' ],
+		[ 'vs-map-key-relation', 'vectorsearch-map-key-relation' ]
 	] ) {
 		key.append( element( 'li', className, mw.msg( message ) ) );
 	}
@@ -138,6 +139,11 @@
 	let nodes = [];
 	let edges = [];
 	let byPageId = new Map();
+	// Map nodes by namespace and DB key, to place a page named in a typed relation.
+	let byLocation = new Map();
+	// Typed relations by page ID, as loaded; false once the wiki turns out to have none.
+	const relationCache = new Map();
+	let relationsAvailable = true;
 	let simulation = null;
 	// The pointer drag in progress, if any.
 	let drag = null;
@@ -174,6 +180,7 @@
 			series: [ 1, 2, 3, 4, 5 ].map( ( i ) => get( '--vs-map-series-' + i ) ),
 			other: get( '--vs-map-other' ),
 			edge: get( '--vs-map-edge' ),
+			relation: get( '--vs-map-relation' ),
 			strong: get( '--vs-map-edge-strong' ),
 			text: get( '--vs-map-text' ),
 			surface: get( '--vs-map-surface' )
@@ -529,7 +536,8 @@
 		context.clearRect( 0, 0, width, height );
 		project();
 		const active = selection !== null;
-		const lit = ( i ) => !active || i === selection.focus || selection.ranks.has( i );
+		const lit = ( i ) => !active || i === selection.focus || selection.ranks.has( i ) ||
+			( selection.related?.has( i ) ?? false );
 
 		for ( const edge of edges ) {
 			const strong = active && lit( edge.source ) && lit( edge.target );
@@ -561,6 +569,24 @@
 				context.lineTo( x, y );
 				context.stroke();
 			}
+		}
+
+		// Typed relations of the selected page: dotted lines to the related pages on the map.
+		if ( active && selection.focus >= 0 && selection.related ) {
+			const [ fx, fy ] = toScreen( selection.focus );
+			context.globalAlpha = 1;
+			context.strokeStyle = colors.relation;
+			context.lineWidth = 2;
+			context.setLineDash( [ 1, 4 ] );
+			context.lineCap = 'round';
+			for ( const i of selection.related ) {
+				const [ x, y ] = toScreen( i );
+				context.beginPath();
+				context.moveTo( fx, fy );
+				context.lineTo( x, y );
+				context.stroke();
+			}
+			context.lineCap = 'butt';
 		}
 
 		context.setLineDash( [] );
@@ -690,6 +716,100 @@
 		return item;
 	}
 
+	/** How many pages of one relation the panel lists before a button shows the rest. */
+	const RELATION_ROWS = 8;
+
+	function relationGroup( group ) {
+		const section = element( 'section', 'vs-map-relation' );
+		section.append( element( 'h4', '', mw.msg(
+			group.inverse ? 'vectorsearch-map-relation-in' : 'vectorsearch-map-relation-out', group.label ) ) );
+		const list = element( 'ul' );
+		const add = ( page ) => {
+			if ( page.index >= 0 ) {
+				const item = pageItem( page.index, null );
+				const distance = nodes[ selection.focus ].neighbors.find( ( [ j ] ) => j === page.index );
+				if ( distance ) {
+					item.append( element( 'span', 'vs-map-meta vs-map-facts', mw.msg( 'vectorsearch-map-nearest-too' ) ) );
+				}
+				list.append( item );
+			} else {
+				const item = element( 'li' );
+				const link = element( 'a', '', page.title );
+				link.href = mw.util.getUrl( page.title );
+				item.append( link, element( 'span', 'vs-map-meta vs-map-facts', mw.msg( 'vectorsearch-map-not-on-map' ) ) );
+				list.append( item );
+			}
+		};
+		group.pages.slice( 0, RELATION_ROWS ).forEach( add );
+		section.append( list );
+		if ( group.pages.length > RELATION_ROWS ) {
+			const more = button( 'vs-map-more', mw.msg( 'vectorsearch-map-relation-more', group.pages.length - RELATION_ROWS ), () => {
+				group.pages.slice( RELATION_ROWS ).forEach( add );
+				more.remove();
+			} );
+			section.append( more );
+		}
+		return section;
+	}
+
+	/**
+	 * Load a page's typed relations from Semantic MediaWiki, both directions, as groups of
+	 * pages by property. Wikis without Semantic MediaWiki show none.
+	 * @param {number} index
+	 * @return {Promise<Array|null>}
+	 */
+	async function loadRelations( index ) {
+		const node = nodes[ index ];
+		if ( relationCache.has( node.pageid ) || !relationsAvailable ) {
+			return relationCache.get( node.pageid ) ?? null;
+		}
+		let response;
+		try {
+			response = await api.get( {
+				action: 'smwbrowse',
+				browse: 'subject',
+				params: JSON.stringify( {
+					subject: node.dbkey, ns: node.namespace, iw: '', subobject: '',
+					options: { dir: 'both', incoming: true }
+				} )
+			} );
+		} catch ( error ) {
+			if ( error === 'badvalue' || error === 'unknown_action' ) {
+				relationsAvailable = false;
+			}
+			return null;
+		}
+		const groups = [];
+		for ( const entry of response.query?.data ?? [] ) {
+			// Properties whose names start with an underscore are Semantic MediaWiki's own.
+			if ( entry.property.startsWith( '_' ) ) {
+				continue;
+			}
+			const pages = [];
+			for ( const value of entry.dataitem ?? [] ) {
+				// Type 9 is a page; its item reads "DB key#namespace#interwiki#subobject".
+				const [ dbkey, ns, iw, sub ] = String( value.item ).split( '#' );
+				if ( value.type !== 9 || iw || sub ) {
+					continue;
+				}
+				const title = mw.Title.makeTitle( Number( ns ), dbkey );
+				pages.push( {
+					title: title ? title.getPrefixedText() : dbkey.replace( /_/g, ' ' ),
+					index: byLocation.get( ns + ':' + dbkey ) ?? -1
+				} );
+			}
+			if ( pages.length ) {
+				// Pages on the map first, then by title.
+				pages.sort( ( a, b ) => ( b.index >= 0 ) - ( a.index >= 0 ) || a.title.localeCompare( b.title ) );
+				groups.push( { label: entry.property.replace( /_/g, ' ' ), inverse: entry.direction === 'inverse', pages } );
+			}
+		}
+		groups.sort( ( a, b ) => a.inverse - b.inverse || a.label.localeCompare( b.label ) );
+		relationCache.set( node.pageid, groups );
+		root.classList.add( 'vs-map-has-relations' );
+		return groups;
+	}
+
 	function openLink( title ) {
 		const link = element( 'a', '', mw.msg( 'vectorsearch-map-open' ) );
 		link.href = mw.util.getUrl( title );
@@ -747,6 +867,13 @@
 				list.append( pageItem( index, distance, selection.focus ) );
 			}
 			panel.append( list );
+			const groups = relationCache.get( node.pageid );
+			if ( groups && groups.length ) {
+				panel.append( element( 'h3', '', mw.msg( 'vectorsearch-map-relations' ) ) );
+				for ( const group of groups ) {
+					panel.append( relationGroup( group ) );
+				}
+			}
 		} else if ( selection.kind === 'category' ) {
 			panel.append( element( 'h2', '', selection.category ?? mw.msg( 'vectorsearch-map-uncategorized' ) ) );
 			const list = element( 'ul' );
@@ -795,6 +922,15 @@
 	function selectPage( index, updateUrl, frame = true ) {
 		const ranks = new Map( nodes[ index ].neighbors.map( ( [ j, distance ] ) => [ j, distance ] ) );
 		setSelection( { kind: 'page', focus: index, ranks }, updateUrl );
+		loadRelations( index ).then( ( groups ) => {
+			// Show them only if the page is still the one selected.
+			if ( groups && selection?.kind === 'page' && selection.focus === index ) {
+				selection.related = new Set( groups.flatMap( ( group ) =>
+					group.pages.map( ( page ) => page.index ).filter( ( i ) => i >= 0 && i !== index ) ) );
+				renderPanel();
+				draw();
+			}
+		} );
 		if ( frame ) {
 			userMoved = false;
 			fitTo = [ index ].concat( Array.from( ranks.keys() ) );
@@ -1105,6 +1241,7 @@
 			neighbors: page.neighbors.map( ( j, k ) => [ j, page.distances[ k ] ] )
 		} ) );
 		byPageId = new Map( nodes.map( ( node, i ) => [ node.pageid, i ] ) );
+		byLocation = new Map( nodes.map( ( node, i ) => [ node.namespace + ':' + node.dbkey, i ] ) );
 		// Edges join each page to its closest pages, once per pair. Closer pairs pull harder.
 		const seen = new Map();
 		nodes.forEach( ( node, i ) => {

@@ -12,6 +12,7 @@
 	--vs-map-radius: var( --bs-border-radius, 2px );
 	--vs-map-edge: #dadde3;
 	--vs-map-edge-strong: #72777d;
+	--vs-map-relation: var( --vs-map-text );
 	--vs-map-series-1: #257de0;
 	--vs-map-series-2: #f47230;
 	--vs-map-series-3: #00b894;
@@ -419,6 +420,21 @@ p.vs-map-meta {
 .vs-map-key-unlinked::before {
 	width: 1.5rem;
 	border-top: 2px dashed var( --vs-map-edge-strong );
+}
+
+.vs-map-key-relation::before {
+	width: 1.5rem;
+	border-top: 2px dotted var( --vs-map-relation );
+}
+
+#vectorsearch-map:not( .vs-map-has-relations ) .vs-map-key-relation {
+	display: none;
+}
+
+#vectorsearch-map .vs-map-relation h4 {
+	margin: 0.5rem 0 0.25rem;
+	font-size: 0.875rem;
+	font-weight: 600;
 }
 
 /* Line styles mean something only once wiki links have loaded. */
