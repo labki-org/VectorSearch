@@ -46,6 +46,7 @@ final class VectorSearchStoreProbe extends Maintenance {
 		$groups = iterator_to_array( $store->getPublishedChunkGroups( $expected, $key ) );
 		$this->same( [ $fixtureId ], array_keys( $groups ), 'current publication supplies map vectors' );
 		$this->same( 2, count( $groups[$fixtureId] ), 'map vectors retain both current chunks' );
+		$this->same( [ $originalVector, $changedVector ], $groups[$fixtureId], 'map vectors decode from binary' );
 		$published = $store->markDesired( $fixtureId, 200, 0, 'Original_title' );
 		$this->same( [ $first->generation, 200, $key ],
 			[ $published->generation, $published->indexedRevision, $published->embeddingKey ],
@@ -94,8 +95,25 @@ final class VectorSearchStoreProbe extends Maintenance {
 		$this->same( [], $store->findPublishedPages( $key, [ 3000 ], 10 ),
 			'pages with no chunks do not count toward the map' );
 
+		$pack = static fn ( array $vector ): string => pack( 'g*', ...$vector );
+		$nearest = $store->findNearestPages( [
+			1 => $pack( [ 1.0, 0.0, 0.0 ] ),
+			2 => $pack( [ 0.8, 0.6, 0.0 ] ),
+			3 => $pack( [ 0.6, 0.8, 0.0 ] ),
+			4 => $pack( [ 0.8, 0.6, 0.0 ] ),
+		], 2 );
+		$round = static fn ( array $list ): array => array_map(
+			static fn ( array $pair ): array => [ $pair[0], round( $pair[1], 4 ) ], $list );
+		$this->same( [ [ 2, 0.2 ], [ 4, 0.2 ] ], $round( $nearest[1] ), 'map neighbours tie by page ID' );
+		$this->same( [ [ 4, 0.0 ], [ 3, 0.04 ] ], $round( $nearest[2] ), 'map neighbours are nearest first' );
+		$this->same( [], $store->findNearestPages( [], 2 ), 'no map vectors give no neighbours' );
+
+		$signature = $store->getPublishedSignature( $nextKey, [ 0 ] );
+		$this->same( $signature, $store->getPublishedSignature( $nextKey, [ 0 ] ), 'the published signature is stable' );
 		$deleteOther = $store->markDesired( $otherId, null, 0, 'Other_title' );
 		$this->same( true, $store->purge( $deleteOther ), 'current tombstone purges' );
+		$this->same( true, $signature !== $store->getPublishedSignature( $nextKey, [ 0 ] ),
+			'withdrawing a page changes the published signature' );
 		$this->same( true, $store->purge( $deleteOther ), 'repeated purge is idempotent' );
 		$this->same( [], $store->getReusableVectors( $otherId, [ $hash ] ), 'purge removes vectors' );
 		$keptTombstone = $store->getState( $otherId );

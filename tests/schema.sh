@@ -139,9 +139,17 @@ PHP
     maintenance runJobs --type vectorSearchIndexPage --maxjobs 30
     wiki php /vectorsearch/tests/http-search.php lag-current
     wiki php /vectorsearch/tests/http-search.php explore-neighbors
+    # Within the page limit, the first map is built in the request and stored.
     wiki php /vectorsearch/tests/http-search.php map
+    maintenance showJobs --type vectorSearchMapBuild | grep -Fx 0
     wiki touch /tmp/vectorsearch-map-limit
     wiki php /vectorsearch/tests/http-search.php map-size
+    # Above it, the first map is left to the job queue.
+    maintenance sql --query "DELETE FROM schema_objectcache WHERE keyname LIKE '%vectorsearch-map%'"
+    wiki php /vectorsearch/tests/http-search.php map-building
+    maintenance runJobs --type vectorSearchMapBuild --maxjobs 1
+    wiki php /vectorsearch/tests/http-search.php map-size
+    wiki rm -f /tmp/vectorsearch-map-limit
     # Automatic reconciliation recovers a change whose index job was never queued.
     wiki env VECTORSEARCH_SKIP_FIXTURE_QUEUE=1 php maintenance/run.php /vectorsearch/tests/IndexJobProbe.php stale
     unqueued="$(maintenance /vectorsearch/maintenance/ReconcileIndex.php --all)"
@@ -158,7 +166,26 @@ PHP
     maintenance /vectorsearch/tests/ResourceModuleProbe.php
     maintenance /vectorsearch/tests/IndexJobProbe.php lag-cap
     wiki php /vectorsearch/tests/http-search.php lag-cap
-    wiki rm -f /tmp/vectorsearch-map-limit
+    # A stored map is served while the index is ahead of it, and one rebuild is queued.
+    maintenance runJobs --type vectorSearchMapBuild --maxjobs 5
+    maintenance /vectorsearch/tests/IndexJobProbe.php edit
+    maintenance runJobs --type vectorSearchIndexPage --maxjobs 10
+    # An index job just after a build queues no rebuild, so a bulk reindex does not
+    # rebuild after every page. A view of the map that is behind queues one; more add none.
+    maintenance showJobs --type vectorSearchMapBuild | grep -Fx 0
+    wiki php /vectorsearch/tests/http-search.php map-stale
+    wiki php /vectorsearch/tests/http-search.php map-stale
+    maintenance showJobs --type vectorSearchMapBuild | grep -Fx 1
+    maintenance runJobs --type vectorSearchMapBuild --maxjobs 1
+    maintenance showJobs --type vectorSearchMapBuild | grep -Fx 0
+    # A page deleted after the build leaves the stored map at once.
+    wiki sh -c 'printf "%s\n" "Single fixture page" | php maintenance/run.php edit --summary fixture "VectorSearch doomed fixture"'
+    maintenance runJobs --type vectorSearchIndexPage --maxjobs 10
+    wiki php /vectorsearch/tests/http-search.php map-stale
+    maintenance runJobs --type vectorSearchMapBuild --maxjobs 1
+    wiki php /vectorsearch/tests/http-search.php map-doomed
+    wiki sh -c 'printf "%s\n" "VectorSearch doomed fixture" | php maintenance/run.php deleteBatch'
+    wiki php /vectorsearch/tests/http-search.php map-deleted
     wiki touch /tmp/vectorsearch-public
     wiki php /vectorsearch/tests/http-search.php public
 else

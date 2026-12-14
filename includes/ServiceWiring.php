@@ -7,6 +7,7 @@ use MediaWiki\Extension\VectorSearch\Indexing\Indexer;
 use MediaWiki\Extension\VectorSearch\Indexing\ReconcileScheduler;
 use MediaWiki\Extension\VectorSearch\Indexing\Reconciler;
 use MediaWiki\Extension\VectorSearch\Search\SearchEngine;
+use MediaWiki\Extension\VectorSearch\Search\SemanticMap;
 use MediaWiki\Extension\VectorSearch\Source\MediaWikiPageSource;
 use MediaWiki\Extension\VectorSearch\Storage\IndexStore;
 use MediaWiki\Extension\VectorSearch\WikitextChunker;
@@ -66,6 +67,17 @@ return [
 			$services->getService( 'VectorSearch.IndexStore' ),
 			$services->getService( 'VectorSearch.PageSource' ),
 			$services->getService( 'VectorSearch.EmbeddingKey' )
+		);
+	},
+	'VectorSearch.SemanticMap' => static function ( MediaWikiServices $services ): SemanticMap {
+		return new SemanticMap(
+			$services->getService( 'VectorSearch.SearchEngine' ),
+			$services->getService( 'VectorSearch.IndexStore' ),
+			$services->getMainObjectStash(),
+			$services->getJobQueueGroup(),
+			$services->getPageStore(),
+			$services->getService( 'VectorSearch.EmbeddingKey' ),
+			$services->getMainConfig()->get( 'VectorSearchNamespaces' )
 		);
 	},
 	'VectorSearch.EmbeddingProvider' => static function ( MediaWikiServices $services ): OpenAIEmbeddingProvider {

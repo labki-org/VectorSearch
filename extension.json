@@ -50,7 +50,7 @@
     },
     "VectorSearchMapMaxPages": {
       "value": 500,
-      "description": "Largest number of indexed pages the semantic map draws. Building the map compares every pair of pages: about 2 s and 75 MB at 500 pages, 9 s and 165 MB at 1,000. Raise PHP's memory limit with it."
+      "description": "Largest semantic map built while a viewer waits: the first map of a wiki, and the map for a viewer who cannot read every indexed page. The job queue builds every other map, at any size."
     },
     "VectorSearchMapCategories": {
       "value": [],
@@ -68,6 +68,10 @@
     },
     "vectorSearchReconcile": {
       "class": "MediaWiki\\Extension\\VectorSearch\\Indexing\\ReconcileJob",
+      "needsPage": false
+    },
+    "vectorSearchMapBuild": {
+      "class": "MediaWiki\\Extension\\VectorSearch\\Search\\MapBuildJob",
       "needsPage": false
     }
   },
@@ -163,7 +167,7 @@
         "vectorsearch-map-pages",
         "vectorsearch-map-not-on-map",
         "vectorsearch-map-size",
-        "apierror-vectorsearch-map-changing",
+        "vectorsearch-map-building",
         "vectorsearch-map-back",
         "vectorsearch-map-key-size",
         "vectorsearch-map-key-width",
