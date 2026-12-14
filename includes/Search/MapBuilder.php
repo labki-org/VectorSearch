@@ -5,46 +5,15 @@ declare( strict_types = 1 );
 namespace MediaWiki\Extension\VectorSearch\Search;
 
 /**
- * Turn page embeddings into the data the semantic map needs: each page's nearest pages by
- * cosine distance between page vectors, and a 3D starting position from principal components
- * (the 2D map uses the first two).
- * The result depends only on its input, so the same index always gives the same map.
+ * Page vectors and starting positions for the semantic map. Positions lie on the first three
+ * principal components of the page vectors (the 2D map uses the first two). The axes come
+ * from at most SAMPLE pages, evenly spaced in page order, so finding them costs the same on
+ * any wiki; every page is then projected onto them. The result depends only on its input, so
+ * the same index always gives the same map.
  */
 final class MapBuilder {
-	public function __construct( private readonly int $neighbors = 10 ) {
-	}
-
-	/**
-	 * @param list<list<float>> $vectors Normalized page embeddings, in page order.
-	 * @return list<array{x:float,y:float,z:float,neighbors:list<array{0:int,1:float}>}> One entry per page,
-	 *   in input order. Neighbours are page indexes with cosine distance, nearest first.
-	 */
-	public function build( array $vectors ): array {
-		$count = count( $vectors );
-		if ( $count === 0 ) {
-			return [];
-		}
-		$similarity = self::similarities( $vectors );
-		[ $xs, $ys, $zs ] = self::project( $vectors, $similarity );
-		$pages = [];
-		for ( $i = 0; $i < $count; $i++ ) {
-			$row = $similarity[$i];
-			unset( $row[$i] );
-			// Sort by similarity, then by index, so ties do not depend on the sort algorithm.
-			uksort( $row, static fn ( int $a, int $b ): int => $row[$b] <=> $row[$a] ?: $a <=> $b );
-			$nearest = [];
-			foreach ( array_slice( $row, 0, $this->neighbors, true ) as $j => $value ) {
-				$nearest[] = [ $j, round( max( 0.0, 1.0 - $value ), 6 ) ];
-			}
-			$pages[] = [
-				'x' => round( $xs[$i], 6 ),
-				'y' => round( $ys[$i], 6 ),
-				'z' => round( $zs[$i], 6 ),
-				'neighbors' => $nearest,
-			];
-		}
-		return $pages;
-	}
+	/** Pages used to find the axes. A wiki with no more pages uses all of them. */
+	public const SAMPLE = 500;
 
 	/**
 	 * The normalized mean of a page's normalized chunk vectors.
@@ -63,53 +32,86 @@ final class MapBuilder {
 	}
 
 	/**
+	 * A vector as little-endian 32-bit floats, the form MariaDB stores and the map keeps
+	 * in memory: a quarter of the space of a PHP array.
 	 * @param list<float> $vector
-	 * @return list<float>
 	 */
-	private static function normalize( array $vector ): array {
-		$norm = 0.0;
-		foreach ( $vector as $value ) {
-			$norm += $value * $value;
-		}
-		$norm = sqrt( $norm );
-		if ( $norm <= 0.0 ) {
-			return $vector;
-		}
-		return array_map( static fn ( float $value ): float => $value / $norm, $vector );
+	public static function pack( array $vector ): string {
+		return pack( 'g*', ...$vector );
+	}
+
+	/** @return list<float> */
+	public static function unpack( string $packed ): array {
+		return array_values( unpack( 'g*', $packed ) );
 	}
 
 	/**
-	 * @param list<list<float>> $vectors Unit vectors.
-	 * @return list<list<float>>
+	 * @param list<string> $vectors Packed page vectors, in page order.
+	 * @param int $sample Pages used to find the axes.
+	 * @return list<array{x:float,y:float,z:float}> One entry per page, in input order.
 	 */
-	private static function similarities( array $vectors ): array {
+	public static function positions( array $vectors, int $sample = self::SAMPLE ): array {
 		$count = count( $vectors );
-		$similarity = [];
-		for ( $i = 0; $i < $count; $i++ ) {
-			$a = $vectors[$i];
-			$similarity[$i][$i] = 1.0;
-			for ( $j = $i + 1; $j < $count; $j++ ) {
-				$b = $vectors[$j];
-				$dot = 0.0;
-				foreach ( $a as $d => $value ) {
-					$dot += $value * $b[$d];
+		if ( $count === 0 ) {
+			return [];
+		}
+		$axes = self::axes( self::sample( $vectors, $sample ) );
+		$coordinates = [ [], [], [] ];
+		foreach ( $vectors as $packed ) {
+			$vector = self::unpack( $packed );
+			foreach ( $axes['axes'] as $k => $axis ) {
+				$value = 0.0;
+				foreach ( $axis as $d => $weight ) {
+					$value += ( $vector[$d] - $axes['mean'][$d] ) * $weight;
 				}
-				$similarity[$i][$j] = $dot;
-				$similarity[$j][$i] = $dot;
+				$coordinates[$k][] = $value;
 			}
 		}
-		return $similarity;
+		// Each axis is oriented so its largest-magnitude coordinate is positive.
+		foreach ( $coordinates as $k => $values ) {
+			$largest = 0;
+			foreach ( $values as $i => $value ) {
+				if ( abs( $value ) > abs( $values[$largest] ) ) {
+					$largest = $i;
+				}
+			}
+			if ( $values[$largest] < 0 ) {
+				$coordinates[$k] = array_map( static fn ( float $value ): float => -$value, $values );
+			}
+		}
+		$positions = [];
+		for ( $i = 0; $i < $count; $i++ ) {
+			$positions[] = [
+				'x' => round( $coordinates[0][$i], 6 ),
+				'y' => round( $coordinates[1][$i], 6 ),
+				'z' => round( $coordinates[2][$i], 6 ),
+			];
+		}
+		return $positions;
 	}
 
 	/**
-	 * Project centred vectors onto their first three principal components by power iteration
-	 * on the Gram matrix, which is small when there are fewer pages than dimensions.
-	 * @param list<list<float>> $vectors
-	 * @param array<int,array<int,float>>|null $dots Pairwise dot products of the vectors, if
-	 *   already known; the diagonal is not used.
-	 * @return array{0:list<float>,1:list<float>,2:list<float>}
+	 * @param list<string> $vectors
+	 * @return list<list<float>> At most $size vectors, evenly spaced, unpacked.
 	 */
-	public static function project( array $vectors, ?array $dots = null ): array {
+	private static function sample( array $vectors, int $size ): array {
+		$count = count( $vectors );
+		$size = max( 1, min( $size, $count ) );
+		$sample = [];
+		for ( $k = 0; $k < $size; $k++ ) {
+			$sample[] = self::unpack( $vectors[intdiv( $k * $count, $size )] );
+		}
+		return $sample;
+	}
+
+	/**
+	 * The mean and the first three principal axes of these vectors, found by power iteration
+	 * on the centred Gram matrix, which is small because the sample is. An axis with no
+	 * spread is all zeros.
+	 * @param list<list<float>> $vectors
+	 * @return array{mean:list<float>,axes:list<list<float>>}
+	 */
+	private static function axes( array $vectors ): array {
 		$count = count( $vectors );
 		$dimensions = count( $vectors[0] );
 		$mean = array_fill( 0, $dimensions, 0.0 );
@@ -118,23 +120,13 @@ final class MapBuilder {
 				$mean[$d] += $value / $count;
 			}
 		}
-		// The centred Gram matrix follows from the plain dot products:
-		// (a - m)·(b - m) = a·b - a·m - b·m + m·m.
-		$alongMean = [];
-		$self = [];
-		foreach ( $vectors as $i => $vector ) {
-			$withMean = 0.0;
-			$withSelf = 0.0;
+		$centred = [];
+		foreach ( $vectors as $vector ) {
+			$row = [];
 			foreach ( $vector as $d => $value ) {
-				$withMean += $value * $mean[$d];
-				$withSelf += $value * $value;
+				$row[] = $value - $mean[$d];
 			}
-			$alongMean[$i] = $withMean;
-			$self[$i] = $withSelf;
-		}
-		$meanSquared = 0.0;
-		foreach ( $mean as $value ) {
-			$meanSquared += $value * $value;
+			$centred[] = $row;
 		}
 		$gram = [];
 		for ( $i = 0; $i < $count; $i++ ) {
@@ -144,20 +136,15 @@ final class MapBuilder {
 					$row[] = $gram[$j][$i];
 					continue;
 				}
-				if ( $i === $j ) {
-					$dot = $self[$i];
-				} elseif ( $dots !== null ) {
-					$dot = $dots[$i][$j];
-				} else {
-					$dot = 0.0;
-					foreach ( $vectors[$i] as $d => $value ) {
-						$dot += $value * $vectors[$j][$d];
-					}
+				$dot = 0.0;
+				foreach ( $centred[$i] as $d => $value ) {
+					$dot += $value * $centred[$j][$d];
 				}
-				$row[] = $dot - $alongMean[$i] - $alongMean[$j] + $meanSquared;
+				$row[] = $dot;
 			}
 			$gram[] = $row;
 		}
+		$eigenvectors = [];
 		$axes = [];
 		for ( $component = 0; $component < 3; $component++ ) {
 			// A fixed, non-constant start vector keeps the result deterministic.
@@ -167,7 +154,7 @@ final class MapBuilder {
 			}
 			$eigenvalue = 0.0;
 			for ( $iteration = 0; $iteration < 200; $iteration++ ) {
-				foreach ( $axes as [ $previous ] ) {
+				foreach ( $eigenvectors as $previous ) {
 					$v = self::removeComponent( $v, $previous );
 				}
 				$next = [];
@@ -195,27 +182,39 @@ final class MapBuilder {
 					break;
 				}
 			}
-			$axes[] = [ $v, $eigenvalue ];
-		}
-		// Coordinates are the eigenvectors scaled by the square root of their eigenvalues.
-		// Each axis is oriented so its largest-magnitude coordinate is positive.
-		$coordinates = [];
-		foreach ( $axes as [ $v, $eigenvalue ] ) {
-			if ( $eigenvalue <= 0.0 ) {
-				$coordinates[] = array_fill( 0, $count, 0.0 );
-				continue;
-			}
-			$largest = 0;
-			foreach ( $v as $i => $value ) {
-				if ( abs( $value ) > abs( $v[$largest] ) ) {
-					$largest = $i;
+			$eigenvectors[] = $v;
+			// The unit axis in vector space: the sample's centred vectors weighted by the
+			// eigenvector, over the square root of the eigenvalue. Projecting a sampled page
+			// onto it gives that page's eigenvector entry times the square root of the eigenvalue.
+			$axis = array_fill( 0, $dimensions, 0.0 );
+			if ( $eigenvalue > 0.0 ) {
+				$scale = 1.0 / sqrt( $eigenvalue );
+				foreach ( $centred as $i => $row ) {
+					$weight = $v[$i] * $scale;
+					foreach ( $row as $d => $value ) {
+						$axis[$d] += $value * $weight;
+					}
 				}
 			}
-			$sign = $v[$largest] < 0 ? -1.0 : 1.0;
-			$scale = $sign * sqrt( $eigenvalue );
-			$coordinates[] = array_map( static fn ( float $value ): float => $value * $scale, $v );
+			$axes[] = $axis;
 		}
-		return [ $coordinates[0], $coordinates[1], $coordinates[2] ];
+		return [ 'mean' => $mean, 'axes' => $axes ];
+	}
+
+	/**
+	 * @param list<float> $vector
+	 * @return list<float>
+	 */
+	private static function normalize( array $vector ): array {
+		$norm = 0.0;
+		foreach ( $vector as $value ) {
+			$norm += $value * $value;
+		}
+		$norm = sqrt( $norm );
+		if ( $norm <= 0.0 ) {
+			return $vector;
+		}
+		return array_map( static fn ( float $value ): float => $value / $norm, $vector );
 	}
 
 	/**

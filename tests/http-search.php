@@ -167,12 +167,35 @@ if ( $scenario === 'public' ) {
 	echo "VectorSearch public access fixture passed.\n";
 	exit;
 }
-if ( $scenario === 'map-size' ) {
+if ( $scenario === 'map-building' ) {
+	// Above the page limit, the first map is left to the job queue.
 	login( $curl, 'Admin', 'disposable-admin' );
 	$response = requestApi( $curl, [ 'action' => 'vectorsearchmap' ] );
+	expect( ( $response['error']['code'] ?? '' ) === 'vectorsearch-map-building',
+		'The first map of a wiki above the page limit was not left to the job queue.' );
+	echo "VectorSearch map building fixture passed.\n";
+	exit;
+}
+if ( $scenario === 'map-size' ) {
+	// After the job has stored the map, a viewer who can read every page gets it at any size,
+	// and a viewer who cannot gets a map of their own, within the page limit.
+	login( $curl, 'Admin', 'disposable-admin' );
+	$titles = mapTitles( requestApi( $curl, [ 'action' => 'vectorsearchmap' ] ) );
+	expect( in_array( 'VectorSearch queue fixture', $titles, true ) && count( $titles ) > 1,
+		'The stored map was not served above the page limit.' );
+	curl_setopt( $curl, CURLOPT_COOKIELIST, 'ALL' );
+	login( $curl, 'ScopedReader', 'disposable-scoped' );
+	$response = requestApi( $curl, [ 'action' => 'vectorsearchmap' ] );
 	expect( ( $response['error']['code'] ?? '' ) === 'vectorsearch-map-size',
-		'The map exceeded its configured page limit.' );
+		'A viewer who cannot read every page received a map above the page limit.' );
 	echo "VectorSearch map size fixture passed.\n";
+	exit;
+}
+if ( $scenario === 'map-stale' ) {
+	// After the index changes, the stored map is still served while a rebuild is queued.
+	login( $curl, 'Admin', 'disposable-admin' );
+	mapTitles( requestApi( $curl, [ 'action' => 'vectorsearchmap' ] ) );
+	echo "VectorSearch stale map fixture passed.\n";
 	exit;
 }
 if ( in_array( $scenario, [ 'lag-current', 'lag-pending', 'lag-cap' ], true ) ) {

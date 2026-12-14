@@ -139,9 +139,12 @@ PHP
     maintenance runJobs --type vectorSearchIndexPage --maxjobs 30
     wiki php /vectorsearch/tests/http-search.php lag-current
     wiki php /vectorsearch/tests/http-search.php explore-neighbors
-    wiki php /vectorsearch/tests/http-search.php map
     wiki touch /tmp/vectorsearch-map-limit
+    wiki php /vectorsearch/tests/http-search.php map-building
+    maintenance runJobs --type vectorSearchMapBuild --maxjobs 1
     wiki php /vectorsearch/tests/http-search.php map-size
+    wiki rm -f /tmp/vectorsearch-map-limit
+    wiki php /vectorsearch/tests/http-search.php map
     # Automatic reconciliation recovers a change whose index job was never queued.
     wiki env VECTORSEARCH_SKIP_FIXTURE_QUEUE=1 php maintenance/run.php /vectorsearch/tests/IndexJobProbe.php stale
     unqueued="$(maintenance /vectorsearch/maintenance/ReconcileIndex.php --all)"
@@ -158,7 +161,15 @@ PHP
     maintenance /vectorsearch/tests/ResourceModuleProbe.php
     maintenance /vectorsearch/tests/IndexJobProbe.php lag-cap
     wiki php /vectorsearch/tests/http-search.php lag-cap
-    wiki rm -f /tmp/vectorsearch-map-limit
+    # A stored map is served while the index is ahead of it, and one rebuild is queued.
+    maintenance runJobs --type vectorSearchMapBuild --maxjobs 5
+    maintenance /vectorsearch/tests/IndexJobProbe.php edit
+    maintenance runJobs --type vectorSearchIndexPage --maxjobs 10
+    wiki php /vectorsearch/tests/http-search.php map-stale
+    wiki php /vectorsearch/tests/http-search.php map-stale
+    maintenance showJobs --type vectorSearchMapBuild | grep -Fx 1
+    maintenance runJobs --type vectorSearchMapBuild --maxjobs 1
+    maintenance showJobs --type vectorSearchMapBuild | grep -Fx 0
     wiki touch /tmp/vectorsearch-public
     wiki php /vectorsearch/tests/http-search.php public
 else

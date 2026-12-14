@@ -10,12 +10,14 @@ use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\Revision\SlotRecord;
 use Wikimedia\Rdbms\IDatabase;
 use Wikimedia\Rdbms\RawSQLValue;
+use Wikimedia\Rdbms\SelectQueryBuilder;
 
 final class IndexStore {
 	private const PAGE = 'vectorsearch_page';
 	private const CHUNK = 'vectorsearch_chunk';
 	private const MAX_PAGE_OR_REVISION_ID = 0xFFFFFFFF;
 	private const LAG_SCAN_LIMIT = 1000;
+	private const MAP_SCRATCH = 'vectorsearch_map_scratch';
 
 	public function __construct( private readonly IDatabase $primaryDb ) {
 	}
@@ -276,22 +278,46 @@ final class IndexStore {
 	 * List the pages whose published index matches the embedding configuration, in page order.
 	 * The caller must revalidate page identity and viewer permissions before exposing a row.
 	 * @param list<int> $namespaces
+	 * @param int|null $limit At most this many rows; null for all.
 	 * @return list<object> Rows with vsp_page, vsp_indexed_rev, vsp_namespace and vsp_dbkey.
 	 */
-	public function findPublishedPages( string $embeddingKey, array $namespaces, int $limit ): array {
-		return iterator_to_array( $this->primaryDb->newSelectQueryBuilder()
+	public function findPublishedPages( string $embeddingKey, array $namespaces, ?int $limit ): array {
+		$query = $this->publishedPages( $embeddingKey, $namespaces )
 			->select( [ 'vsp_page', 'vsp_indexed_rev', 'vsp_namespace', 'vsp_dbkey' ] )
+			->orderBy( 'vsp_page' );
+		if ( $limit !== null ) {
+			$query->limit( $limit );
+		}
+		return iterator_to_array( $query->caller( __METHOD__ )->fetchResultSet(), false );
+	}
+
+	/**
+	 * A short value that changes whenever a page is published, republished or withdrawn
+	 * among those findPublishedPages() lists, so a stored map can tell that it is behind.
+	 * @param list<int> $namespaces
+	 */
+	public function getPublishedSignature( string $embeddingKey, array $namespaces ): string {
+		$row = $this->publishedPages( $embeddingKey, $namespaces )
+			->select( [
+				'pages' => 'COUNT(*)',
+				'revisions' => 'COALESCE(SUM(vsp_indexed_rev), 0)',
+				'mix' => "COALESCE(BIT_XOR(CRC32(CONCAT(vsp_page, ':', vsp_indexed_rev, ':', vsp_namespace, ':', vsp_dbkey))), 0)",
+			] )
+			->caller( __METHOD__ )
+			->fetchRow();
+		return "{$row->pages}:{$row->revisions}:{$row->mix}";
+	}
+
+	/** @param list<int> $namespaces */
+	private function publishedPages( string $embeddingKey, array $namespaces ): SelectQueryBuilder {
+		return $this->primaryDb->newSelectQueryBuilder()
 			->from( self::PAGE )
 			->join( self::CHUNK, null, 'vsc_page = vsp_page AND vsc_ordinal = 0' )
 			->where( [
 				'vsp_namespace' => $namespaces,
 				'vsp_embedding_key' => self::binaryHash( $embeddingKey ),
 				'vsp_indexed_rev = vsp_desired_rev',
-			] )
-			->orderBy( 'vsp_page' )
-			->limit( $limit )
-			->caller( __METHOD__ )
-			->fetchResultSet(), false );
+			] );
 	}
 
 	/**
@@ -300,11 +326,11 @@ final class IndexStore {
 	 * @return iterable<int,list<list<float>>>
 	 */
 	public function getPublishedChunkGroups( array $expected, string $embeddingKey ): iterable {
-		foreach ( array_chunk( array_keys( $expected ), 16 ) as $batch ) {
+		foreach ( array_chunk( array_keys( $expected ), 64 ) as $batch ) {
 			$rows = $this->primaryDb->newSelectQueryBuilder()
 				->select( [
 					'vsc_page', 'vsp_indexed_rev', 'vsp_namespace', 'vsp_dbkey',
-					'vector_json' => 'VEC_ToText(vsc_embedding)',
+					'vsc_embedding',
 				] )
 				->from( self::CHUNK )
 				->join( self::PAGE, null, 'vsc_page = vsp_page' )
@@ -328,15 +354,74 @@ final class IndexStore {
 					$chunks = [];
 				}
 				$page = $id;
-				$vector = json_decode( $row->vector_json, true );
-				if ( !is_array( $vector ) ) {
+				// The column holds little-endian 32-bit floats; reading them directly is several
+				// times faster than decoding VEC_ToText's JSON.
+				$vector = unpack( 'g*', $row->vsc_embedding );
+				if ( !$vector ) {
 					throw new InvalidArgumentException( 'Invalid stored vector' );
 				}
-				$chunks[] = $vector;
+				$chunks[] = array_values( $vector );
 			}
 			if ( $page !== null ) {
 				yield $page => $chunks;
 			}
+		}
+	}
+
+	/**
+	 * Find each page's nearest pages by cosine distance, exactly, in the database. The
+	 * vectors go into a temporary table for the duration of the call, so the comparison runs
+	 * in MariaDB rather than PHP and needs no index on disk.
+	 * @param array<int,string> $vectors Page vectors by page ID, as little-endian 32-bit floats
+	 *   of the same length.
+	 * @return array<int,list<array{0:int,1:float}>> For each page ID, up to $limit other page
+	 *   IDs with their cosine distance, nearest first; equal distances are ordered by page ID.
+	 */
+	public function findNearestPages( array $vectors, int $limit ): array {
+		if ( !$vectors ) {
+			return [];
+		}
+		$db = $this->primaryDb;
+		$dimensions = intdiv( strlen( reset( $vectors ) ), 4 );
+		if ( $dimensions < 1 ) {
+			throw new InvalidArgumentException( 'Invalid map vector' );
+		}
+		$table = $db->tableName( self::MAP_SCRATCH );
+		$db->query( "DROP TEMPORARY TABLE IF EXISTS $table", __METHOD__ );
+		$db->query( "CREATE TEMPORARY TABLE $table (vsm_page INT UNSIGNED NOT NULL PRIMARY KEY, " .
+			"vsm_vector VECTOR($dimensions) NOT NULL) ENGINE=InnoDB", __METHOD__ );
+		try {
+			foreach ( array_chunk( $vectors, 200, true ) as $batch ) {
+				$rows = [];
+				foreach ( $batch as $pageId => $vector ) {
+					self::validateId( $pageId );
+					if ( strlen( $vector ) !== $dimensions * 4 ) {
+						throw new InvalidArgumentException( 'Map vectors must have the same length.' );
+					}
+					$rows[] = [ 'vsm_page' => $pageId, 'vsm_vector' => $vector ];
+				}
+				$db->newInsertQueryBuilder()
+					->insertInto( self::MAP_SCRATCH )
+					->rows( $rows )
+					->caller( __METHOD__ )
+					->execute();
+			}
+			$nearest = [];
+			foreach ( array_keys( $vectors ) as $pageId ) {
+				$result = $db->query(
+					"SELECT b.vsm_page AS page, VEC_DISTANCE_COSINE(b.vsm_vector, a.vsm_vector) AS distance " .
+					"FROM $table b JOIN $table a ON a.vsm_page = $pageId WHERE b.vsm_page <> $pageId " .
+					"ORDER BY distance, b.vsm_page LIMIT " . max( 0, $limit ),
+					__METHOD__
+				);
+				$nearest[$pageId] = [];
+				foreach ( $result as $row ) {
+					$nearest[$pageId][] = [ (int)$row->page, (float)$row->distance ];
+				}
+			}
+			return $nearest;
+		} finally {
+			$db->query( "DROP TEMPORARY TABLE IF EXISTS $table", __METHOD__ );
 		}
 	}
 

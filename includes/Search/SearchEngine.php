@@ -20,54 +20,80 @@ final class SearchEngine {
 		return $this->store->getIndexLag( $namespaces, $this->embeddingKey );
 	}
 
+	/** Nearest pages listed for each page on the map. */
+	public const MAP_NEIGHBORS = 10;
+
 	/**
 	 * List the current indexed pages the viewer can read, in page order.
 	 * @param list<int> $namespaces
+	 * @param int|null $maxPages Null for no limit.
 	 * @param callable(PageSourceIdentity):bool $canRead
-	 * @return list<PageSourceIdentity>|null Null when more than $maxPages pages are indexed.
+	 * @return array{pages:list<PageSourceIdentity>,complete:bool}|null Null when more than
+	 *   $maxPages pages are indexed; complete is false when the viewer cannot read every page.
 	 */
-	public function mapPages( array $namespaces, int $maxPages, callable $canRead ): ?array {
-		$rows = $this->store->findPublishedPages( $this->embeddingKey, $namespaces, $maxPages + 1 );
-		if ( count( $rows ) > $maxPages ) {
+	public function mapPages( array $namespaces, ?int $maxPages, callable $canRead ): ?array {
+		$rows = $this->store->findPublishedPages(
+			$this->embeddingKey, $namespaces, $maxPages === null ? null : $maxPages + 1
+		);
+		if ( $maxPages !== null && count( $rows ) > $maxPages ) {
 			return null;
 		}
 		$pages = [];
+		$complete = true;
 		foreach ( $rows as $row ) {
 			$current = $this->source->getIdentity( (int)$row->vsp_page );
-			if ( $current !== null && $this->matchesIdentity( $row, $current ) && $canRead( $current ) ) {
+			if ( $current === null || !$this->matchesIdentity( $row, $current ) ) {
+				continue;
+			}
+			if ( $canRead( $current ) ) {
 				$pages[] = $current;
+			} else {
+				$complete = false;
 			}
 		}
-		return $pages;
+		return [ 'pages' => $pages, 'complete' => $complete ];
 	}
 
 	/**
-	 * Build the semantic map for exactly these pages, so that no other page affects it.
+	 * Build the semantic map for these pages, so that no other page affects it. A page
+	 * republished or withdrawn while the map is built is left out; the next build has it.
 	 * @param list<PageSourceIdentity> $pages From mapPages().
-	 * @return list<array>|null Null if a publication changed while building the map.
+	 * @return list<array> One node per page: page ID, revision, title, namespace and DB key,
+	 *   a starting position, and its nearest pages as [node index, cosine distance].
 	 */
-	public function map( array $pages ): ?array {
+	public function map( array $pages ): array {
 		$expected = [];
 		foreach ( $pages as $page ) {
 			$expected[$page->pageId] = [ $page->revisionId, $page->namespace, $page->dbKey ];
 		}
-		$vectors = [];
+		$found = [];
 		foreach ( $this->store->getPublishedChunkGroups( $expected, $this->embeddingKey ) as $id => $chunks ) {
-			$vectors[$id] = MapBuilder::pageVector( $chunks );
+			$found[$id] = MapBuilder::pack( MapBuilder::pageVector( $chunks ) );
 		}
-		if ( count( $vectors ) !== count( $pages ) ) {
-			return null;
+		$pages = array_values( array_filter( $pages, static fn ( PageSourceIdentity $page ): bool =>
+			isset( $found[$page->pageId] ) ) );
+		$vectors = [];
+		$index = [];
+		foreach ( $pages as $i => $page ) {
+			$vectors[$page->pageId] = $found[$page->pageId];
+			$index[$page->pageId] = $i;
 		}
-		$layout = ( new MapBuilder() )->build(
-			array_map( static fn ( PageSourceIdentity $page ): array => $vectors[$page->pageId], $pages )
-		);
+		unset( $found );
+		$positions = MapBuilder::positions( array_values( $vectors ) );
+		$nearest = $this->store->findNearestPages( $vectors, self::MAP_NEIGHBORS );
 		$nodes = [];
 		foreach ( $pages as $i => $page ) {
+			$neighbors = [];
+			foreach ( $nearest[$page->pageId] as [ $other, $distance ] ) {
+				$neighbors[] = [ $index[$other], round( max( 0.0, $distance ), 6 ) ];
+			}
 			$nodes[] = [
 				'pageid' => $page->pageId,
 				'revid' => $page->revisionId,
 				'title' => $page->displayTitle,
-			] + $layout[$i];
+				'namespace' => $page->namespace,
+				'dbkey' => $page->dbKey,
+			] + $positions[$i] + [ 'neighbors' => $neighbors ];
 		}
 		return $nodes;
 	}

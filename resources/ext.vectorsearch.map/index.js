@@ -1062,15 +1062,20 @@
 	async function start() {
 		readColors();
 		let response;
-		try {
-			response = await api.get( { action: 'vectorsearchmap', formatversion: 2 } );
-		} catch ( error ) {
-			const messages = {
-				'vectorsearch-map-size': 'vectorsearch-map-size',
-				'vectorsearch-map-changing': 'apierror-vectorsearch-map-changing'
-			};
-			note.textContent = mw.msg( messages[ error ] ?? 'vectorsearch-failed' );
-			return;
+		for ( ;; ) {
+			try {
+				response = await api.get( { action: 'vectorsearchmap', formatversion: 2 } );
+				break;
+			} catch ( error ) {
+				if ( error === 'vectorsearch-map-building' ) {
+					// The job queue is building the first map of a large wiki; ask again shortly.
+					note.textContent = mw.msg( 'vectorsearch-map-building' );
+					await new Promise( ( resolve ) => setTimeout( resolve, 15000 ) );
+					continue;
+				}
+				note.textContent = mw.msg( error === 'vectorsearch-map-size' ? 'vectorsearch-map-size' : 'vectorsearch-failed' );
+				return;
+			}
 		}
 		note.hidden = true;
 		nodes = response.vectorsearchmap.pages.map( ( page ) => Object.assign( { closeness: 0, slot: -1, category: null }, page ) );
