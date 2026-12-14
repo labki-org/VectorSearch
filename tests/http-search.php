@@ -51,8 +51,10 @@ function mapTitles( array $response ): array {
 	foreach ( $pages as $i => $page ) {
 		expect( is_finite( (float)$page['x'] ) && is_finite( (float)$page['y'] ) && is_finite( (float)$page['z'] ),
 			'A map position was not finite.' );
-		foreach ( $page['neighbors'] as [ $j, $distance ] ) {
-			expect( is_int( $j ) && $j !== $i && isset( $pages[$j] ) && is_numeric( $distance ),
+		expect( count( $page['neighbors'] ) === count( $page['distances'] ),
+			'A map page did not give one distance per neighbour.' );
+		foreach ( $page['neighbors'] as $k => $j ) {
+			expect( is_int( $j ) && $j !== $i && isset( $pages[$j] ) && is_numeric( $page['distances'][$k] ),
 				'A map neighbour did not refer to another page on the map.' );
 		}
 	}
@@ -189,6 +191,14 @@ if ( $scenario === 'map-size' ) {
 	expect( ( $response['error']['code'] ?? '' ) === 'vectorsearch-map-size',
 		'A viewer who cannot read every page received a map above the page limit.' );
 	echo "VectorSearch map size fixture passed.\n";
+	exit;
+}
+if ( $scenario === 'map-doomed' || $scenario === 'map-deleted' ) {
+	login( $curl, 'Admin', 'disposable-admin' );
+	$titles = mapTitles( requestApi( $curl, [ 'action' => 'vectorsearchmap' ] ) );
+	expect( in_array( 'VectorSearch doomed fixture', $titles, true ) === ( $scenario === 'map-doomed' ),
+		$scenario === 'map-doomed' ? 'The rebuilt map lacked a new page.' : 'The stored map showed a deleted page.' );
+	echo "VectorSearch map fixture passed ($scenario).\n";
 	exit;
 }
 if ( $scenario === 'map-stale' ) {

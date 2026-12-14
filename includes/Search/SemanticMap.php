@@ -6,6 +6,8 @@ namespace MediaWiki\Extension\VectorSearch\Search;
 
 use MediaWiki\Extension\VectorSearch\Storage\IndexStore;
 use MediaWiki\JobQueue\JobQueueGroup;
+use MediaWiki\Logger\LoggerFactory;
+use MediaWiki\Page\PageStore;
 use Wikimedia\ObjectCache\BagOStuff;
 
 /**
@@ -13,7 +15,7 @@ use Wikimedia\ObjectCache\BagOStuff;
  * build once it exists; viewers get the last map built while a newer one is queued.
  */
 final class SemanticMap {
-	private const VERSION = 1;
+	private const VERSION = 2;
 
 	/** @param list<int> $namespaces The configured namespaces, all of which the map covers. */
 	public function __construct(
@@ -21,6 +23,7 @@ final class SemanticMap {
 		private readonly IndexStore $store,
 		private readonly BagOStuff $stash,
 		private readonly JobQueueGroup $jobs,
+		private readonly PageStore $pageStore,
 		private readonly string $embeddingKey,
 		private readonly array $namespaces
 	) {
@@ -42,7 +45,7 @@ final class SemanticMap {
 
 	/** @return array{signature:string,pages:list<array>}|null The last map stored, if any. */
 	public function getStored(): ?array {
-		$value = $this->stash->get( $this->key() );
+		$value = $this->stash->get( $this->key( 'pages' ) );
 		if ( !is_string( $value ) ) {
 			return null;
 		}
@@ -61,41 +64,102 @@ final class SemanticMap {
 		$this->jobs->lazyPush( new MapBuildJob( [] ) );
 	}
 
-	/** Build the map of every indexed page and store it. */
-	public function build(): void {
+	/**
+	 * After the index changes, queue a build if a map has been stored and is now behind.
+	 * A wiki whose map nobody has opened builds none.
+	 */
+	public function refresh(): void {
+		$signature = $this->stash->get( $this->key( 'signature' ) );
+		if ( is_string( $signature ) && $signature !== $this->signature() ) {
+			$this->queueBuild();
+		}
+	}
+
+	/**
+	 * Build the map of every indexed page and store it, unless the stored map is current.
+	 * @return bool Whether a current map is stored.
+	 */
+	public function build(): bool {
 		$signature = $this->signature();
+		if ( ( $this->getStored()['signature'] ?? null ) === $signature ) {
+			return true;
+		}
 		$listed = $this->engine->mapPages( $this->namespaces, null, static fn (): bool => true );
-		$this->store( $signature, $this->engine->map( $listed['pages'] ) );
+		return $this->store( $signature, $this->engine->map( $listed['pages'] ) );
 	}
 
 	/**
 	 * Store a map of every indexed page, built from the index as $signature describes.
 	 * @param list<array> $pages From SearchEngine::map().
+	 * @return bool Whether it was stored.
 	 */
-	public function store( string $signature, array $pages ): void {
-		$json = json_encode( [ 'signature' => $signature, 'pages' => $pages ], JSON_THROW_ON_ERROR );
-		$this->stash->set( $this->key(), gzcompress( $json ), BagOStuff::TTL_MONTH );
+	public function store( string $signature, array $pages ): bool {
+		$value = gzcompress( json_encode( [ 'signature' => $signature, 'pages' => $pages ], JSON_THROW_ON_ERROR ) );
+		if ( !$this->stash->set( $this->key( 'pages' ), $value, BagOStuff::TTL_MONTH ) ) {
+			LoggerFactory::getInstance( 'VectorSearch' )->warning(
+				'Could not store the semantic map ({bytes} bytes compressed).', [ 'bytes' => strlen( $value ) ]
+			);
+			return false;
+		}
+		// Kept apart so that index jobs can tell whether the map is behind without reading it.
+		return $this->stash->set( $this->key( 'signature' ), $signature, BagOStuff::TTL_MONTH );
 	}
 
 	/**
-	 * Whether the viewer can read every page on a stored map.
-	 * @param list<array> $pages
+	 * The stored map's pages as this viewer may see them now. Pages deleted or moved since
+	 * the build are left out and the neighbour indexes renumbered, so a stored map never
+	 * shows a page under a title it no longer has.
+	 * @param list<array> $pages From getStored().
 	 * @param callable(int,string):bool $canRead Namespace and DB key.
+	 * @return list<array>|null Null if the viewer cannot read every remaining page.
 	 */
-	public static function readsAll( array $pages, callable $canRead ): bool {
-		foreach ( $pages as $page ) {
-			if ( !$canRead( $page['namespace'], $page['dbkey'] ) ) {
-				return false;
+	public function visible( array $pages, callable $canRead ): ?array {
+		$current = [];
+		if ( $pages ) {
+			$records = $this->pageStore->newSelectQueryBuilder()
+				->wherePageIds( array_column( $pages, 'pageid' ) )
+				->caller( __METHOD__ )
+				->fetchPageRecords();
+			foreach ( $records as $record ) {
+				$current[$record->getId()] = [ $record->getNamespace(), $record->getDBkey() ];
 			}
 		}
-		return true;
+		$index = [];
+		$kept = [];
+		foreach ( $pages as $i => $page ) {
+			if ( ( $current[$page['pageid']] ?? null ) !== [ $page['namespace'], $page['dbkey'] ] ) {
+				continue;
+			}
+			if ( !$canRead( $page['namespace'], $page['dbkey'] ) ) {
+				return null;
+			}
+			$index[$i] = count( $kept );
+			$kept[] = $page;
+		}
+		if ( count( $kept ) < count( $pages ) ) {
+			foreach ( $kept as &$page ) {
+				$neighbors = [];
+				$distances = [];
+				foreach ( $page['neighbors'] as $k => $j ) {
+					if ( isset( $index[$j] ) ) {
+						$neighbors[] = $index[$j];
+						$distances[] = $page['distances'][$k];
+					}
+				}
+				$page['neighbors'] = $neighbors;
+				$page['distances'] = $distances;
+			}
+			unset( $page );
+		}
+		return $kept;
 	}
 
-	private function key(): string {
+	private function key( string $part ): string {
 		$namespaces = array_values( array_unique( $this->namespaces ) );
 		sort( $namespaces );
 		return $this->stash->makeKey(
-			'vectorsearch-map', self::VERSION, hash( 'sha256', $this->embeddingKey . ':' . implode( ',', $namespaces ) )
+			'vectorsearch-map', $part, self::VERSION,
+			hash( 'sha256', $this->embeddingKey . ':' . implode( ',', $namespaces ) )
 		);
 	}
 }

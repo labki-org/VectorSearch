@@ -47,12 +47,12 @@ final class ApiVectorSearchMap extends ApiBase {
 			$maps = $services->getService( 'VectorSearch.SemanticMap' );
 			$whole = $maps->covers( $namespaces );
 			$stored = $whole ? $maps->getStored() : null;
-			if ( $stored !== null && SemanticMap::readsAll( $stored['pages'], $canRead ) ) {
+			$nodes = $stored === null ? null : $maps->visible( $stored['pages'], $canRead );
+			if ( $nodes !== null ) {
 				// Serve the stored map at once and let the job queue catch it up.
 				if ( !$maps->isCurrent( $stored ) ) {
 					$maps->queueBuild();
 				}
-				$nodes = $stored['pages'];
 			} else {
 				$nodes = $this->buildNow( $engine, $maps, $namespaces, $maxPages, $whole && $stored === null, $canRead );
 			}

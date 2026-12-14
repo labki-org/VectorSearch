@@ -19,8 +19,68 @@ const DEFAULTS = {
 	charge: 120,
 	anchor: 0.02,
 	velocityDecay: 0.6,
-	dimensions: 2
+	dimensions: 2,
+	// Barnes–Hut accuracy: a group of nodes acts as one when its size is under this
+	// fraction of its distance. Smaller is more exact and slower.
+	theta: 0.9
 };
+
+/** Nodes per leaf; within a leaf, every pair is computed exactly. */
+const LEAF_SIZE = 8;
+
+/**
+ * A quadtree (octree in 3D) over the current positions, with each cell's node count, centre
+ * of mass, bounding box and size. Leaves hold node indexes.
+ */
+function buildTree( x, y, z, deep ) {
+	const all = new Int32Array( x.length );
+	for ( let i = 0; i < x.length; i++ ) {
+		all[ i ] = i;
+	}
+	return buildCell( all, x, y, z, deep, 0 );
+}
+
+function buildCell( indexes, x, y, z, deep, depth ) {
+	let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+	let sx = 0, sy = 0, sz = 0;
+	for ( const i of indexes ) {
+		minX = Math.min( minX, x[ i ] );
+		maxX = Math.max( maxX, x[ i ] );
+		minY = Math.min( minY, y[ i ] );
+		maxY = Math.max( maxY, y[ i ] );
+		sx += x[ i ];
+		sy += y[ i ];
+		if ( deep ) {
+			minZ = Math.min( minZ, z[ i ] );
+			maxZ = Math.max( maxZ, z[ i ] );
+			sz += z[ i ];
+		}
+	}
+	const count = indexes.length;
+	const size = Math.max( maxX - minX, maxY - minY, deep ? maxZ - minZ : 0 );
+	const cell = {
+		count, size, minX, maxX, minY, maxY, minZ, maxZ,
+		x: sx / count, y: sy / count, z: deep ? sz / count : 0, points: null, children: null
+	};
+	if ( count <= LEAF_SIZE || size < 1e-9 || depth > 40 ) {
+		cell.points = indexes;
+		return cell;
+	}
+	const midX = ( minX + maxX ) / 2, midY = ( minY + maxY ) / 2, midZ = ( minZ + maxZ ) / 2;
+	const quadrant = ( i ) => ( x[ i ] > midX ? 1 : 0 ) + ( y[ i ] > midY ? 2 : 0 ) + ( deep && z[ i ] > midZ ? 4 : 0 );
+	const sizes = new Int32Array( deep ? 8 : 4 );
+	for ( const i of indexes ) {
+		sizes[ quadrant( i ) ]++;
+	}
+	const groups = Array.from( sizes, ( length ) => new Int32Array( length ) );
+	const filled = new Int32Array( sizes.length );
+	for ( const i of indexes ) {
+		const q = quadrant( i );
+		groups[ q ][ filled[ q ]++ ] = i;
+	}
+	cell.children = groups.filter( ( group ) => group.length ).map( ( group ) => buildCell( group, x, y, z, deep, depth + 1 ) );
+	return cell;
+}
 
 /**
  * @param {Array<{x:number,y:number,z:number}>} start Starting coordinates, in any units;
@@ -100,25 +160,56 @@ function createSimulation( start, edges, options ) {
 				vz[ a ] += dz * ( 1 - bias );
 			}
 		}
+		const tree = buildTree( x, y, z, deep );
+		const strength = o.charge * alpha;
+		const theta2 = o.theta * o.theta;
+		const stack = [];
 		for ( let i = 0; i < n; i++ ) {
-			for ( let j = i + 1; j < n; j++ ) {
-				let dx = x[ j ] - x[ i ], dy = y[ j ] - y[ i ];
-				let dz = deep ? z[ j ] - z[ i ] : 0;
-				let d2 = deep ? dx * dx + dy * dy + dz * dz : dx * dx + dy * dy;
-				if ( d2 < 1e-6 ) {
-					dx = 1e-3 * ( ( i + j ) % 2 ? 1 : -1 );
-					dy = 1e-3;
-					dz = 0;
-					d2 = 2e-6;
+			// Repulsion from every other node. A distant group of nodes pushes as one body at
+			// its centre (Barnes–Hut), so a step costs about n log n rather than n squared.
+			stack.push( tree );
+			while ( stack.length ) {
+				const cell = stack.pop();
+				if ( cell.points ) {
+					for ( const j of cell.points ) {
+						if ( j === i ) {
+							continue;
+						}
+						let dx = x[ j ] - x[ i ], dy = y[ j ] - y[ i ];
+						let dz = deep ? z[ j ] - z[ i ] : 0;
+						let d2 = deep ? dx * dx + dy * dy + dz * dz : dx * dx + dy * dy;
+						if ( d2 < 1e-6 ) {
+							// Coincident nodes push apart in a direction fixed by the pair.
+							const sign = ( i + j ) % 2 ? 1 : -1;
+							dx = 1e-3 * ( j > i ? sign : -sign );
+							dy = j > i ? 1e-3 : -1e-3;
+							dz = 0;
+							d2 = 2e-6;
+						}
+						const f = strength / d2;
+						vx[ i ] -= dx * f;
+						vy[ i ] -= dy * f;
+						if ( deep ) {
+							vz[ i ] -= dz * f;
+						}
+					}
+					continue;
 				}
-				const f = o.charge * alpha / d2;
-				vx[ i ] -= dx * f;
-				vy[ i ] -= dy * f;
-				vx[ j ] += dx * f;
-				vy[ j ] += dy * f;
-				if ( deep ) {
-					vz[ i ] -= dz * f;
-					vz[ j ] += dz * f;
+				const dx = cell.x - x[ i ], dy = cell.y - y[ i ], dz = deep ? cell.z - z[ i ] : 0;
+				const d2 = deep ? dx * dx + dy * dy + dz * dz : dx * dx + dy * dy;
+				const outside = x[ i ] < cell.minX || x[ i ] > cell.maxX || y[ i ] < cell.minY || y[ i ] > cell.maxY ||
+					( deep && ( z[ i ] < cell.minZ || z[ i ] > cell.maxZ ) );
+				if ( outside && d2 > 1e-6 && cell.size * cell.size < theta2 * d2 ) {
+					const f = strength * cell.count / d2;
+					vx[ i ] -= dx * f;
+					vy[ i ] -= dy * f;
+					if ( deep ) {
+						vz[ i ] -= dz * f;
+					}
+				} else {
+					for ( const child of cell.children ) {
+						stack.push( child );
+					}
 				}
 			}
 			vx[ i ] += ( anchorX[ i ] - x[ i ] ) * o.anchor * alpha;

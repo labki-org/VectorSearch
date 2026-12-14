@@ -46,6 +46,7 @@ final class VectorSearchStoreProbe extends Maintenance {
 		$groups = iterator_to_array( $store->getPublishedChunkGroups( $expected, $key ) );
 		$this->same( [ $fixtureId ], array_keys( $groups ), 'current publication supplies map vectors' );
 		$this->same( 2, count( $groups[$fixtureId] ), 'map vectors retain both current chunks' );
+		$this->same( [ $originalVector, $changedVector ], $groups[$fixtureId], 'map vectors decode from binary' );
 		$published = $store->markDesired( $fixtureId, 200, 0, 'Original_title' );
 		$this->same( [ $first->generation, 200, $key ],
 			[ $published->generation, $published->indexedRevision, $published->embeddingKey ],

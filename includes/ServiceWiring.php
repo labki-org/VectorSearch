@@ -75,6 +75,7 @@ return [
 			$services->getService( 'VectorSearch.IndexStore' ),
 			$services->getMainObjectStash(),
 			$services->getJobQueueGroup(),
+			$services->getPageStore(),
 			$services->getService( 'VectorSearch.EmbeddingKey' ),
 			$services->getMainConfig()->get( 'VectorSearchNamespaces' )
 		);

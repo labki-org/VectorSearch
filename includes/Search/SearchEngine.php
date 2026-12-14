@@ -59,7 +59,8 @@ final class SearchEngine {
 	 * republished or withdrawn while the map is built is left out; the next build has it.
 	 * @param list<PageSourceIdentity> $pages From mapPages().
 	 * @return list<array> One node per page: page ID, revision, title, namespace and DB key,
-	 *   a starting position, and its nearest pages as [node index, cosine distance].
+	 *   a starting position, its nearest pages as node indexes, and their cosine distances
+	 *   in the same order. Two flat lists keep a large map small in PHP's memory.
 	 */
 	public function map( array $pages ): array {
 		$expected = [];
@@ -84,8 +85,10 @@ final class SearchEngine {
 		$nodes = [];
 		foreach ( $pages as $i => $page ) {
 			$neighbors = [];
+			$distances = [];
 			foreach ( $nearest[$page->pageId] as [ $other, $distance ] ) {
-				$neighbors[] = [ $index[$other], round( max( 0.0, $distance ), 6 ) ];
+				$neighbors[] = $index[$other];
+				$distances[] = round( max( 0.0, $distance ), 6 );
 			}
 			$nodes[] = [
 				'pageid' => $page->pageId,
@@ -93,7 +96,7 @@ final class SearchEngine {
 				'title' => $page->displayTitle,
 				'namespace' => $page->namespace,
 				'dbkey' => $page->dbKey,
-			] + $positions[$i] + [ 'neighbors' => $neighbors ];
+			] + $positions[$i] + [ 'neighbors' => $neighbors, 'distances' => $distances ];
 		}
 		return $nodes;
 	}

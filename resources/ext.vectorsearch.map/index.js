@@ -187,15 +187,32 @@
 
 	// Categories: prefer configured topics, then use the category most common on the map so rare
 	// maintenance or tracking categories do not decide a page's colour.
+	/**
+	 * Run a task for each item, a few at a time, so a large map does not send hundreds of
+	 * requests at once.
+	 * @param {Array} items
+	 * @param {function(*):Promise} task
+	 * @return {Promise}
+	 */
+	async function inParallel( items, task ) {
+		let next = 0;
+		const worker = async () => {
+			while ( next < items.length ) {
+				await task( items[ next++ ] );
+			}
+		};
+		await Promise.all( Array.from( { length: Math.min( 4, items.length ) }, worker ) );
+	}
+
 	async function loadCategories() {
 		const lists = new Map();
 		const ids = nodes.map( ( node ) => node.pageid );
-		// The map waits for colours, so the batches load at once rather than in turn.
+		// The map waits for colours, so the batches load four at a time rather than in turn.
 		const batches = [];
 		for ( let i = 0; i < ids.length; i += 50 ) {
 			batches.push( ids.slice( i, i + 50 ) );
 		}
-		await Promise.all( batches.map( async ( batch ) => {
+		await inParallel( batches, async ( batch ) => {
 			let next = {};
 			do {
 				const response = await api.get( Object.assign( {
@@ -215,7 +232,7 @@
 				}
 				next = response.continue ?? null;
 			} while ( next );
-		} ) );
+		} );
 		const counts = new Map();
 		for ( const list of lists.values() ) {
 			for ( const category of list ) {
@@ -976,13 +993,17 @@
 		const index = new Map( nodes.map( ( node, i ) => [ node.title, i ] ) );
 		const out = nodes.map( () => new Set() );
 		const ids = nodes.map( ( node ) => node.pageid );
+		const batches = [];
 		for ( let i = 0; i < ids.length; i += 50 ) {
+			batches.push( ids.slice( i, i + 50 ) );
+		}
+		await inParallel( batches, async ( batch ) => {
 			let next = {};
 			do {
 				const response = await api.get( Object.assign( {
 					action: 'query',
 					prop: 'links',
-					pageids: ids.slice( i, i + 50 ).join( '|' ),
+					pageids: batch.join( '|' ),
 					plnamespace: ( config.VectorSearchNamespaces || [] ).join( '|' ),
 					pllimit: 'max',
 					formatversion: 2
@@ -998,7 +1019,7 @@
 				}
 				next = response.continue ?? null;
 			} while ( next );
-		}
+		} );
 		linksOut = out;
 		root.classList.add( 'vs-map-has-links' );
 		renderPanel();
@@ -1062,12 +1083,13 @@
 	async function start() {
 		readColors();
 		let response;
-		for ( ;; ) {
+		for ( let attempt = 0; ; attempt++ ) {
 			try {
 				response = await api.get( { action: 'vectorsearchmap', formatversion: 2 } );
 				break;
 			} catch ( error ) {
-				if ( error === 'vectorsearch-map-building' ) {
+				// Wait up to about half an hour for a first build before giving up.
+				if ( error === 'vectorsearch-map-building' && attempt < 120 ) {
 					// The job queue is building the first map of a large wiki; ask again shortly.
 					note.textContent = mw.msg( 'vectorsearch-map-building' );
 					await new Promise( ( resolve ) => setTimeout( resolve, 15000 ) );
@@ -1078,7 +1100,10 @@
 			}
 		}
 		note.hidden = true;
-		nodes = response.vectorsearchmap.pages.map( ( page ) => Object.assign( { closeness: 0, slot: -1, category: null }, page ) );
+		nodes = response.vectorsearchmap.pages.map( ( page ) => Object.assign( { closeness: 0, slot: -1, category: null }, page, {
+			// The API sends neighbours and their distances as two lists; pair them up.
+			neighbors: page.neighbors.map( ( j, k ) => [ j, page.distances[ k ] ] )
+		} ) );
 		byPageId = new Map( nodes.map( ( node, i ) => [ node.pageid, i ] ) );
 		// Edges join each page to its closest pages, once per pair. Closer pairs pull harder.
 		const seen = new Map();
@@ -1091,8 +1116,12 @@
 			}
 		} );
 		edges = Array.from( seen.values() );
-		const distances = edges.map( ( edge ) => edge.distance );
-		const low = Math.min( ...distances ), high = Math.max( ...distances );
+		// A loop rather than Math.min( ...list ), which overflows the call stack on a large map.
+		let low = Infinity, high = -Infinity;
+		for ( const edge of edges ) {
+			low = Math.min( low, edge.distance );
+			high = Math.max( high, edge.distance );
+		}
 		for ( const edge of edges ) {
 			edge.weight = 0.2 + 0.8 * ( high > low ? ( high - edge.distance ) / ( high - low ) : 1 );
 		}

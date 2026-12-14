@@ -41,6 +41,7 @@ final class IndexPageJob extends Job implements GenericParameterJob {
 
 		try {
 			if ( $services->getService( 'VectorSearch.Indexer' )->index( $pageId ) ) {
+				$services->getService( 'VectorSearch.SemanticMap' )->refresh();
 				return true;
 			}
 			$this->setLastError( 'The wiki page changed while indexing.' );

@@ -20,9 +20,13 @@ final class MapBuildJob extends Job implements GenericParameterJob {
 	public function run(): bool {
 		$services = MediaWikiServices::getInstance();
 		$config = $services->getMainConfig();
-		if ( $config->get( 'VectorSearchEnabled' ) && $config->get( 'VectorSearchNamespaces' ) ) {
-			$services->getService( 'VectorSearch.SemanticMap' )->build();
+		if ( !$config->get( 'VectorSearchEnabled' ) || !$config->get( 'VectorSearchNamespaces' ) ) {
+			return true;
 		}
-		return true;
+		if ( $services->getService( 'VectorSearch.SemanticMap' )->build() ) {
+			return true;
+		}
+		$this->setLastError( 'The semantic map could not be stored.' );
+		return false;
 	}
 }
